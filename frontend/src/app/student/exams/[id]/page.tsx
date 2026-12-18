@@ -26,6 +26,7 @@ import { SPEECH_PHRASES, LangCode } from "@/lib/speech/i18n";
 import { getUiText } from "@/lib/speech/translations";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
 import { useExamAccessibility } from "@/hooks/useExamAccessibility";
+import { loadShortcutConfig } from "@/hooks/useStudentShortcuts";
 import { InterpretedCommand } from "@/services/voice/CommandInterpreter";
 import {
   ExamSessionSnapshot,
@@ -474,27 +475,60 @@ export default function TakeExamPage() {
     [assistant, assistantLang, t.examMode.handDetected, t.examMode.noHand]
   );
 
-  // Accessible non-voice keyboard fallback (never conflicts with textarea typing)
+  // Accessible non-voice keyboard fallback (never conflicts with textarea typing or screen-reader chords)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") {
-        if (e.key === "Escape") (e.target as HTMLElement).blur();
+        if (e.key === "Escape") target?.blur();
         return;
       }
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+
       const k = e.key.toLowerCase();
+      const shortcutCfg = loadShortcutConfig();
+
+      if (e.key === "Escape") {
+        if (examSnap.pendingOption || submitConfirmPending) {
+          e.preventDefault();
+          cancelSelection();
+          return;
+        }
+        if (reviewOpen) {
+          e.preventDefault();
+          setReviewOpen(false);
+          return;
+        }
+      }
+
       if (k === "a" || k === "1") selectOptionPending("A", "keyboard");
       else if (k === "b" || k === "2") selectOptionPending("B", "keyboard");
-      else if ((k === "c" && !e.ctrlKey && !e.metaKey) || k === "3") {
+      else if (k === "c" || k === "3") {
         if (currentQuestion?.question_type === "mcq") selectOptionPending("C", "keyboard");
       } else if (k === "d" || k === "4") selectOptionPending("D", "keyboard");
       else if (e.key === "Enter" && examSnap.pendingOption) {
         e.preventDefault();
         confirmSelection();
-      } else if ((e.key === "Escape" || e.key === "Backspace") && examSnap.pendingOption) {
+      } else if (e.key === "Enter" && submitConfirmPending) {
+        e.preventDefault();
+        setSubmitConfirmPending(false);
+        void handleSubmitExam();
+      } else if (e.key === "Backspace" && examSnap.pendingOption) {
         e.preventDefault();
         cancelSelection();
-      } else if (k === "r" && currentQuestion) {
+      } else if (shortcutCfg.customEnabled && k === shortcutCfg.headingKey && currentQuestion) {
+        e.preventDefault();
+        const headingSpeech =
+          assistantLang === "am"
+            ? `${exam?.title || "ፈተና"}። ጥያቄ ${currentIdx + 1} ከ ${questions.length}።`
+            : `${exam?.title || "Examination"}. Question ${currentIdx + 1} of ${questions.length}.`;
+        assistant.speak(headingSpeech, { lang: assistantLang, interrupt: true });
+      } else if (
+        ((shortcutCfg.customEnabled && k === shortcutCfg.repeatKey) || k === "r") &&
+        currentQuestion
+      ) {
+        e.preventDefault();
         readerRef.current?.readQuestionAndOptions(
           currentQuestion,
           currentIdx,
@@ -514,17 +548,22 @@ export default function TakeExamPage() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    assistant,
     assistantLang,
     cancelSelection,
     confirmSelection,
     currentIdx,
     currentQuestion,
+    exam?.title,
     examLang,
     examSnap.pendingOption,
     goQuestion,
+    handleSubmitExam,
     questions.length,
     remainingSeconds,
+    reviewOpen,
     selectOptionPending,
+    submitConfirmPending,
   ]);
 
   const answeredCount = useMemo(

@@ -36,10 +36,13 @@ def rate_to_edge_str(rate: float) -> str:
 
 
 def prepare_english_speech_text(text: str) -> str:
-    """Normalize brand names, keyboard shortcuts, and separators for natural English speech."""
+    """Normalize brand names, Ethiopian proper nouns, shortcuts, and separators for natural English speech."""
     replacements = [
         ("HandExam AI", "Hand Exam A I"),
         ("HandExam", "Hand Exam"),
+        ("Addis Hiwot School", "Ad-dis Hee-wot School"),
+        ("Addis Hiwot", "Ad-dis Hee-wot"),
+        ("Addis Ababa", "Ad-dis A-ba-ba"),
         ("Alt+V", "Alt plus V"),
         ("Alt + V", "Alt plus V"),
         ("Ctrl+Space", "Control plus Space"),
@@ -58,10 +61,14 @@ def prepare_english_speech_text(text: str) -> str:
 
 
 def prepare_amharic_speech_text(text: str) -> str:
-    """Normalize mixed English tokens, punctuation, and symbols for fluent Ethiopian Amharic speech."""
+    """Normalize mixed English tokens, Ethiopian proper nouns, punctuation, and symbols for fluent Amharic speech."""
     replacements = [
         ("HandExam AI", "ሃንድ ኤግዛም"),
         ("HandExam", "ሃንድ ኤግዛም"),
+        ("Addis Hiwot School", "አዲስ ህይወት ትምህርት ቤት"),
+        ("Addis Hiwot", "አዲስ ህይወት"),
+        ("ሕይወት", "ህይወት"),
+        ("12ኛ", "አሥራ ሁለተኛ"),
         ("Alt+V", "አልት ቪ"),
         ("Alt + V", "አልት ቪ"),
         ("Ctrl+Space", "ኮንትሮል ስፔስ"),
@@ -473,6 +480,38 @@ class LiveConversationSession:
                     "rate_override": None,
                 })
 
+        # Match specific exam by subject/title before generic start-exam when on dashboard or exam_select
+        if self.context in ("dashboard", "exam_select") and self.available_exams:
+            stop_words = {"mock", "exam", "examination", "test", "quiz", "assessment", "general"}
+            for title in self.available_exams:
+                cleaned = re.sub(r"[^\w\u1200-\u137F]+", " ", title.lower())
+                words = [w for w in cleaned.split() if len(w) >= 4 and w not in stop_words]
+                if title.lower() in lower or any(w in lower for w in words):
+                    return _with_lang({
+                        "reply": "",
+                        "secure_command": {
+                            "intent": "SELECT_EXAM_BY_NAME",
+                            "params": {"exam_title": title},
+                            "requires_confirmation": True,
+                        },
+                        "rate_override": None,
+                    })
+
+        if any(
+            p in lower
+            for p in [
+                "exam instructions",
+                "read the exam instructions",
+                "read exam instructions",
+                "read instructions",
+            ]
+        ) or any(p in normalized for p in ["የፈተና መመሪያ", "መመሪያውን አንብብ"]):
+            return _with_lang({
+                "reply": "",
+                "secure_command": {"intent": "READ_INSTRUCTIONS"},
+                "rate_override": None,
+            })
+
         if any(
             p in lower
             for p in [
@@ -480,12 +519,15 @@ class LiveConversationSession:
                 "what examinations",
                 "available exams",
                 "available examinations",
+                "open my exams",
+                "open exams",
+                "my exams",
                 "list exams",
                 "which exams",
                 "show my exams",
             ]
-        ) or any(p in normalized for p in ["ያሉ ፈተናዎች", "ምን ፈተናዎች", "ፈተናዎች አሉ", "ፈተናዎቼን አሳየኝ"]):
-            if self.available_exams:
+        ) or any(p in normalized for p in ["ያሉ ፈተናዎች", "ምን ፈተናዎች", "ፈተናዎች አሉ", "ፈተናዎቼን አሳየኝ", "ፈተናዎቼን ክፈት"]):
+            if self.context != "dashboard" and self.available_exams:
                 joined = ", ".join(self.available_exams)
                 reply = (
                     f"ዝግጁ የሆኑ ፈተናዎች፡ {joined}። የትኛውን መውሰድ ይፈልጋሉ?"
@@ -545,7 +587,9 @@ class LiveConversationSession:
         if any(p in lower for p in ["register", "create account", "sign up"]) or "ተመዝገብ" in normalized:
             return _with_lang({"reply": "", "secure_command": {"intent": "REGISTER"}, "rate_override": None})
 
-        if any(p in lower for p in ["result", "score", "grade"]) or "ውጤት" in normalized:
+        if any(p in lower for p in ["exam history", "my exam history", "result", "score", "grade"]) or any(
+            p in normalized for p in ["ውጤት", "የፈተና ታሪክ"]
+        ):
             return _with_lang({"reply": "", "secure_command": {"intent": "VIEW_RESULTS"}, "rate_override": None})
 
         if any(p in lower for p in ["go back", "previous page", "back"]) or "ተመለስ" in normalized:
@@ -580,23 +624,6 @@ class LiveConversationSession:
             )
             self._record("assistant", reply)
             return _with_lang({"reply": reply, "secure_command": None, "rate_override": None})
-
-        # Exam selection by name if on exam_select
-        if self.context == "exam_select" and self.available_exams:
-            for title in self.available_exams:
-                t_lower = title.lower()
-                if t_lower in lower or any(
-                    len(w) >= 4 and w in lower for w in t_lower.split()
-                ):
-                    return _with_lang({
-                        "reply": "",
-                        "secure_command": {
-                            "intent": "SELECT_EXAM_BY_NAME",
-                            "params": {"exam_title": title},
-                            "requires_confirmation": True,
-                        },
-                        "rate_override": None,
-                    })
 
         reply = (
             "ይቅርታ፣ ያሉትን በግልጽ አልሰማሁትም። እባክዎ ፈተናዬን መጀመር እፈልጋለሁ፣ ልምምድ ወይም እርዳታ እፈልጋለሁ በማለት ይድገሙ።"

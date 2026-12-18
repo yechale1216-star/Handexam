@@ -59,6 +59,19 @@ function splitIntoSpeechChunks(text: string): string[] {
   return chunks.length > 0 ? chunks : [clean];
 }
 
+function normalizeForOfflineSpeech(text: string, lang: AppLanguage): string {
+  if (lang === "am") {
+    return text
+      .replace(/Addis Hiwot School/gi, "አዲስ ህይወት ትምህርት ቤት")
+      .replace(/Addis Hiwot/gi, "አዲስ ህይወት")
+      .replace(/ሕይወት/g, "ህይወት");
+  }
+  return text
+    .replace(/Addis Hiwot School/gi, "Ad-dis Hee-wot School")
+    .replace(/Addis Hiwot/gi, "Ad-dis Hee-wot")
+    .replace(/Addis Ababa/gi, "Ad-dis A-ba-ba");
+}
+
 class WebSpeechTTSAdapter implements TTSAdapter {
   readonly name = "web_speech_synthesis";
   private voices: SpeechSynthesisVoice[] = [];
@@ -135,7 +148,9 @@ class WebSpeechTTSAdapter implements TTSAdapter {
     if (opts.interrupt) {
       window.speechSynthesis.cancel();
     }
-    const utt = new SpeechSynthesisUtterance(text);
+    const utt = new SpeechSynthesisUtterance(
+      normalizeForOfflineSpeech(text, opts.lang)
+    );
     utt.rate = Math.max(0.5, Math.min(2.0, opts.rate));
     utt.volume = Math.max(0.0, Math.min(1.0, opts.volume));
     utt.lang = opts.lang === "am" ? "am-ET" : "en-US";

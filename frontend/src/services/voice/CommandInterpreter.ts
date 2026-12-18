@@ -466,7 +466,20 @@ export class CommandInterpreter {
       if (this.matchesAny(lower, raw, ["dashboard", "home", "ዳሽቦርድ", "መነሻ"])) {
         return { type: "BACK_DASHBOARD", rawTranscript: raw };
       }
-      if (this.matchesAny(lower, raw, ["result", "results", "score", "grades", "ውጤት", "ውጤቶች"])) {
+      if (
+        this.matchesAny(lower, raw, [
+          "exam history",
+          "my exam history",
+          "open my exam history",
+          "result",
+          "results",
+          "score",
+          "grades",
+          "ውጤት",
+          "ውጤቶች",
+          "የፈተና ታሪክ",
+        ])
+      ) {
         return { type: "VIEW_RESULTS", rawTranscript: raw };
       }
       if (this.matchesAny(lower, raw, ["calibration", "calibrate", "gesture", "የእጅ ምልክት", "ማስተካከያ"])) {
@@ -477,12 +490,28 @@ export class CommandInterpreter {
       }
       if (
         this.matchesAny(lower, raw, [
+          "read instructions",
+          "read the exam instructions",
+          "read exam instructions",
+          "exam instructions",
+          "የፈተና መመሪያ",
+          "መመሪያውን አንብብ",
+        ])
+      ) {
+        return { type: "READ_INSTRUCTIONS", rawTranscript: raw };
+      }
+      if (
+        this.matchesAny(lower, raw, [
+          "open my exams",
+          "my exams",
           "available exam",
           "available examinations",
+          "what exams are available",
           "list exam",
           "view exam",
           "ያሉ ፈተናዎች",
           "ፈተናዎችን አሳይ",
+          "ፈተናዎቼን ክፈት",
           "ፈተናዎች",
         ])
       ) {
@@ -490,13 +519,12 @@ export class CommandInterpreter {
       }
     }
 
-    if (context === "exam_select") {
+    if (context === "dashboard" || context === "exam_select") {
+      const stopWords = new Set(["mock", "exam", "examination", "test", "quiz", "assessment", "general"]);
       for (const title of availableExamTitles) {
-        const tLower = title.toLowerCase();
-        if (
-          lower.includes(tLower) ||
-          tLower.split(/\s+/).some((w) => w.length >= 4 && lower.includes(w))
-        ) {
+        const cleanedTitle = title.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ");
+        const words = cleanedTitle.split(/\s+/).filter((w) => w.length >= 4 && !stopWords.has(w));
+        if (lower.includes(title.toLowerCase()) || words.some((w) => lower.includes(w))) {
           return { type: "SELECT_EXAM_BY_NAME", rawTranscript: raw, examQuery: title };
         }
       }

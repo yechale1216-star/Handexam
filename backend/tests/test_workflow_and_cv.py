@@ -327,9 +327,13 @@ def test_tts_voices_endpoint(client: TestClient):
     cleaned = _prepare_amharic_speech_text("እንኳን ወደ HandExam AI መጡ | Alt+V")
     assert "ሃንድ ኤግዛም" in cleaned
     assert "አልት ቪ" in cleaned
-    en_cleaned = prepare_english_speech_text("Welcome to HandExam AI | Press Alt+V")
+    en_cleaned = prepare_english_speech_text("Welcome to HandExam AI | Press Alt+V at Addis Hiwot School.")
     assert "Hand Exam A I" in en_cleaned
     assert "Alt plus V" in en_cleaned
+    assert "Ad-dis Hee-wot School" in en_cleaned
+    am_school = _prepare_amharic_speech_text("የአዲስ ሕይወት ትምህርት ቤት የ12ኛ ክፍል ተማሪዎች")
+    assert "አዲስ ህይወት ትምህርት ቤት" in am_school
+    assert "አሥራ ሁለተኛ" in am_school
 
 
 def test_live_session_and_conversational_security(client: TestClient):
@@ -446,3 +450,35 @@ def test_amharic_live_conversation_and_exam_integration(client: TestClient):
     assert sess.lang == "en"
     assert sess.context == "exam_mode"
     assert r_en["secure_command"]["intent"] == "CHANGE_LANGUAGE"
+
+
+def test_student_portal_voice_navigation():
+    from app.services.live_assistant import LiveConversationSession
+
+    sess = LiveConversationSession()
+    sess.update_state(
+        {
+            "context": "dashboard",
+            "available_exams": [
+                "Mock Exam 1: Biology — Cell Structure",
+                "Mock Exam 4: Mathematics — Algebra & Geometry",
+            ],
+        }
+    )
+
+    r_open = sess.process_turn("Open my exams.")
+    assert r_open["secure_command"]["intent"] == "LIST_EXAMS"
+
+    r_instr = sess.process_turn("Read the exam instructions.")
+    assert r_instr["secure_command"]["intent"] == "READ_INSTRUCTIONS"
+
+    r_math = sess.process_turn("Start my mathematics exam.")
+    assert r_math["secure_command"]["intent"] == "SELECT_EXAM_BY_NAME"
+    assert r_math["secure_command"]["params"]["exam_title"] == "Mock Exam 4: Mathematics — Algebra & Geometry"
+    assert r_math["secure_command"]["requires_confirmation"] is True
+
+    r_hist = sess.process_turn("Open my exam history.")
+    assert r_hist["secure_command"]["intent"] == "VIEW_RESULTS"
+
+    r_rep = sess.process_turn("Repeat that.")
+    assert r_rep["secure_command"]["intent"] == "REPEAT_LAST"
