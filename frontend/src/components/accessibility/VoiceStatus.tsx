@@ -8,7 +8,7 @@ export function VoiceStatus() {
   const {
     assistant,
     snapshot,
-    enableWakeWord,
+    startListening,
     pauseMicrophone,
     activateAssistant,
     stopSpeaking,
@@ -17,8 +17,39 @@ export function VoiceStatus() {
 
   const isWake = snapshot.micStatus === "wake_listening";
   const isCmd = snapshot.micStatus === "command_listening";
-  const isExam = snapshot.context === "exam_mode";
+  const isReq = snapshot.micStatus === "requesting_permission";
+  const isDenied = snapshot.micStatus === "denied";
+  const isUnsupported = snapshot.micStatus === "unsupported";
+  const isExam = snapshot.context === "exam_mode" || snapshot.context === "practice";
   const lang = snapshot.assistantLanguage;
+
+  const micLabel = isCmd
+    ? lang === "am"
+      ? "ትዕዛዝ እየሰማ ነው"
+      : "Listening for Command"
+    : isReq
+    ? lang === "am"
+      ? "የማይክሮፎን ፈቃድ በመጠየቅ ላይ"
+      : "Requesting Microphone Permission"
+    : isWake
+    ? lang === "am"
+      ? 'ማንቂያ ንቁ ("ሄይ ሃንድ ኤግዛም")'
+      : 'Wake-Word Active ("Hey HandExam")'
+    : isDenied
+    ? lang === "am"
+      ? "የማይክሮፎን ፈቃድ ተከልክሏል"
+      : "Microphone Permission Denied"
+    : isUnsupported
+    ? lang === "am"
+      ? "የድምጽ ማወቂያ በዚህ አሳሽ አይደገፍም"
+      : "Speech Recognition Unavailable (Keyboard Ready)"
+    : snapshot.micStatus === "paused"
+    ? lang === "am"
+      ? "ማይክሮፎን ቆሟል"
+      : "Microphone Paused"
+    : lang === "am"
+    ? "ማይክሮፎን ዝግ ነው"
+    : "Microphone Off";
 
   return (
     <section
@@ -31,38 +62,43 @@ export function VoiceStatus() {
             role="status"
             aria-live="polite"
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-bold ${
-              isCmd
+              snapshot.userSpeaking
+                ? "bg-sky-300 text-black"
+                : isCmd
                 ? "bg-emerald-400 text-black"
-                : isWake
+                : isWake || isReq
                 ? "bg-sky-400 text-black"
+                : isDenied
+                ? "bg-red-500 text-white"
                 : "bg-slate-800 text-slate-200"
             }`}
           >
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
-              {isCmd
+              {snapshot.userSpeaking
                 ? lang === "am"
-                  ? "ትዕዛዝ እየሰማ ነው"
-                  : "Listening for Command"
-                : isWake
-                ? lang === "am"
-                  ? 'ማንቂያ ንቁ ("ሄይ ሃንድ ኤግዛም")'
-                  : 'Wake-Word Active ("Hey HandExam")'
-                : snapshot.micStatus === "paused"
-                ? lang === "am"
-                  ? "ማይክሮፎን ቆሟል"
-                  : "Microphone Paused"
-                : lang === "am"
-                ? "ማይክሮፎን ዝግ ነው"
-                : "Microphone Off"}
+                  ? "ድምጽዎ እየተሰማ ነው..."
+                  : "Speaking Detected..."
+                : micLabel}
             </span>
           </span>
+
+          {snapshot.liveConnectionState === "live" && (
+            <span className="rounded-full border border-emerald-400 bg-emerald-950 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
+              {lang === "am" ? "ቀጥታ ውይይት ንቁ" : "Live Voice AI"}
+            </span>
+          )}
+          {snapshot.liveConnectionState === "reconnecting" && (
+            <span className="rounded-full border border-amber-400 bg-amber-950 px-2.5 py-0.5 text-xs font-bold text-amber-200">
+              {lang === "am" ? "በመገናኘት ላይ..." : "Reconnecting..."}
+            </span>
+          )}
 
           {isExam && (
             <span className="rounded-full bg-amber-400 px-3 py-1 text-xs font-extrabold text-black">
               {lang === "am"
-                ? "የፈተና ሁኔታ፡ መልስ በእጅ ምልክት/ቁልፍ ሰሌዳ ብቻ"
-                : "Exam Mode: Navigation Voice Only (Answers via Gesture/Keyboard)"}
+                ? "የፈተና ሁኔታ፡ ድምጽ፣ የእጅ ምልክት እና ቁልፍ ሰሌዳ ንቁ"
+                : "Exam Mode: Voice, Gesture & Keyboard Active"}
             </span>
           )}
         </div>
@@ -71,7 +107,7 @@ export function VoiceStatus() {
           <button
             type="button"
             onClick={activateAssistant}
-            aria-label="Activate voice command listening (Shortcut Alt+V)"
+            aria-label="Activate single voice command listening (Shortcut Alt+V)"
             className="inline-flex items-center gap-1.5 rounded-lg bg-yellow-400 px-3 py-1.5 text-xs font-extrabold text-black hover:bg-yellow-300"
           >
             <Mic className="h-3.5 w-3.5" aria-hidden="true" />
@@ -82,21 +118,21 @@ export function VoiceStatus() {
             <button
               type="button"
               onClick={pauseMicrophone}
-              aria-label="Mute and pause microphone"
+              aria-label="Stop listening and mute microphone"
               className="inline-flex items-center gap-1 rounded-lg border border-red-400 px-2.5 py-1.5 text-xs font-bold text-red-200 hover:bg-red-950"
             >
               <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{lang === "am" ? "አቁም" : "Mute Mic"}</span>
+              <span>{lang === "am" ? "ማዳመጥ አቁም" : "Stop Listening"}</span>
             </button>
           ) : (
             <button
               type="button"
-              onClick={enableWakeWord}
-              aria-label="Enable local wake-word listening for Hey HandExam"
+              onClick={() => void startListening()}
+              aria-label="Start continuous voice command listening"
               className="inline-flex items-center gap-1 rounded-lg border border-sky-400 px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-950"
             >
               <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{lang === "am" ? "ማንቂያ ድምጽ አንቃ" : "Enable Wake-Word"}</span>
+              <span>{lang === "am" ? "ማዳመጥ ጀምር" : "Start Listening"}</span>
             </button>
           )}
 
@@ -117,7 +153,7 @@ export function VoiceStatus() {
               className="inline-flex items-center gap-1 rounded-lg bg-amber-300 px-2.5 py-1.5 text-xs font-bold text-black"
             >
               <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Stop</span>
+              <span>{lang === "am" ? "አቁም" : "Stop"}</span>
             </button>
           ) : (
             <button

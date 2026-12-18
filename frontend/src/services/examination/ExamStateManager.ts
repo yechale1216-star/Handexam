@@ -17,7 +17,7 @@ export interface ExamSessionSnapshot {
   attemptId: number | null;
   currentQuestionIndex: number;
   pendingOption: string | null;
-  pendingMethod: "gesture" | "keyboard" | "button" | null;
+  pendingMethod: "gesture" | "keyboard" | "voice" | "button" | null;
   pendingConfidence: number | null;
   lastSavedAt: number | null;
 }

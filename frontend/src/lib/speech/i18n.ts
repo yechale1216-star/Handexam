@@ -28,7 +28,7 @@ export const SPEECH_PHRASES: Record<LangCode, {
     writtenPromptHint:
       "This is a written response question. Type your answer in the text area or use voice dictation, then confirm your response.",
     selectedPending: (key, text) =>
-      `Option ${key}${text ? `, ${text},` : ""} selected. Show Open Palm or press Enter to confirm, or Closed Fist or Escape to cancel.`,
+      `Option ${key} selected${text ? `, ${text}` : ""}. Would you like to confirm this answer? Say Confirm answer or Yes to save, or Cancel to choose another option.`,
     confirmedSaved: (key) => `Answer confirmed and saved: Option ${key}.`,
     cancelledSelection: "Selection cancelled. Please choose another option.",
     uncertainGesture:
@@ -62,7 +62,7 @@ export const SPEECH_PHRASES: Record<LangCode, {
     writtenPromptHint:
       "ይህ የጽሑፍ መልስ ጥያቄ ነው። መልስዎን በጽሑፍ ሳጥን ውስጥ ይጻፉ ወይም በድምጽ ያስገቡ፣ ከዚያ ያረጋግጡ።",
     selectedPending: (key, text) =>
-      `ምርጫ ${key}${text ? `፣ ${text}፣` : ""} ተመርጧል። ለማረጋገጥ ክፍት መዳፍ ያሳዩ ወይም Enter ይጫኑ፤ ለመሰረዝ ቡጢ ይጨብጡ ወይም Escape ይጫኑ።`,
+      `ምርጫ ${key}${text ? `፣ ${text}` : ""} ተመርጧል። ይህን መልስ ማረጋገጥ ይፈልጋሉ? ለማረጋገጥ አረጋግጥ ወይም አዎ ይበሉ፣ ወይም ለመሰረዝ ሰርዝ ይበሉ።`,
     confirmedSaved: (key) => `መልስዎ ተረጋግጦ ተቀምጧል፡ ምርጫ ${key}።`,
     cancelledSelection: "ምርጫው ተሰርዟል። እባክዎ ሌላ ምርጫ ይምረጡ።",
     uncertainGesture:

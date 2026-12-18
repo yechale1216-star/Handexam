@@ -274,6 +274,7 @@ class CVAnalyzeResponse(BaseModel):
     confidence: float = 0.0
     uncertain: bool = True
     message: str
+    message_am: Optional[str] = None
     finger_states: Optional[dict[str, bool]] = None
     normalized_vector: Optional[list[float]] = None
     hand_position: Optional[dict] = None

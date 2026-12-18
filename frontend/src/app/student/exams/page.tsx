@@ -8,6 +8,7 @@ import { Navbar } from "@/components/Navbar";
 import { useExamAccessibility } from "@/hooks/useExamAccessibility";
 import { InterpretedCommand } from "@/services/voice/CommandInterpreter";
 import { apiFetch } from "@/lib/api";
+import { getUiText } from "@/lib/speech/translations";
 
 export default function StudentExamsListPage() {
   const router = useRouter();
@@ -54,17 +55,15 @@ export default function StudentExamsListPage() {
     handleVoiceCommand,
     { availableExamTitles: selectableTitles }
   );
+  const t = getUiText(snapshot.assistantLanguage);
 
   useEffect(() => {
     if (pendingExam) {
-      assistant.speak(
-        snapshot.assistantLanguage === "am"
-          ? `${pendingExam.title} መርጠዋል። ፈተናውን መጀመር ይፈልጋሉ? አዎ ወይም ጀምር ይበሉ።`
-          : `You selected ${pendingExam.title}. Would you like to begin? Say yes to begin, or no to cancel.`,
-        { earcon: "select" }
-      );
+      assistant.speak(t.studentExams.selectedSpeech(pendingExam.title), {
+        earcon: "select",
+      });
     }
-  }, [assistant, pendingExam, snapshot.assistantLanguage]);
+  }, [assistant, pendingExam, t]);
 
   useEffect(() => {
     apiFetch<any[]>("/api/student/exams")
@@ -74,7 +73,7 @@ export default function StudentExamsListPage() {
 
   const readExamsAloud = () => {
     if (exams.length === 0) {
-      assistant.speak("You have no assigned examinations right now.");
+      assistant.speak(t.studentExams.emptySpeech);
       return;
     }
     const available = exams.filter(
@@ -82,13 +81,9 @@ export default function StudentExamsListPage() {
     );
     if (available.length > 0) {
       const names = available.map((e) => e.title).join(", ");
-      assistant.speak(
-        snapshot.assistantLanguage === "am"
-          ? `ዝግጁ የሆኑ ፈተናዎች፡ ${names}። የትኛውን ፈተና መውሰድ ይፈልጋሉ?`
-          : `Available examinations are ${names}. Which examination would you like to take?`
-      );
+      assistant.speak(t.studentExams.availableSpeech(names));
     } else {
-      assistant.speak("All assigned examinations are already completed or closed.");
+      assistant.speak(t.studentExams.allClosedSpeech);
     }
   };
 
@@ -98,14 +93,14 @@ export default function StudentExamsListPage() {
         <Navbar dark />
         <main id="main-content" className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h1 className="text-3xl font-extrabold text-yellow-300">Available Examinations</h1>
+            <h1 className="text-3xl font-extrabold text-yellow-300">{t.studentExams.title}</h1>
             <button
               type="button"
               onClick={readExamsAloud}
               className="flex items-center gap-2 rounded-xl bg-yellow-400 px-5 py-3 font-bold text-black hover:bg-yellow-300"
             >
               <Volume2 className="h-5 w-5" aria-hidden="true" />
-              <span>Read Exam List Aloud</span>
+              <span>{t.studentExams.readListAloud}</span>
             </button>
           </div>
 
@@ -116,12 +111,14 @@ export default function StudentExamsListPage() {
               className="rounded-2xl border-2 border-yellow-300 bg-yellow-950/70 p-6 space-y-4"
             >
               <h2 className="text-xl font-extrabold text-yellow-200">
-                Confirm Examination Start: {pendingExam.title}
+                {t.studentExams.confirmStartHeading(pendingExam.title)}
               </h2>
               <p className="text-slate-200">
-                Duration: {pendingExam.duration_minutes} minutes | Questions:{" "}
-                {pendingExam.question_count} | Question Language:{" "}
-                {pendingExam.language.toUpperCase()}
+                {t.studentExams.confirmStartMeta(
+                  pendingExam.duration_minutes,
+                  pendingExam.question_count,
+                  t.studentExams.langLabel(pendingExam.language)
+                )}
               </p>
               <div className="flex flex-wrap gap-3">
                 <button
@@ -130,7 +127,7 @@ export default function StudentExamsListPage() {
                   className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-6 py-3 font-extrabold text-black hover:bg-emerald-400"
                 >
                   <Check className="h-5 w-5" aria-hidden="true" />
-                  <span>Begin Examination</span>
+                  <span>{t.studentExams.beginBtn}</span>
                 </button>
                 <button
                   type="button"
@@ -138,7 +135,7 @@ export default function StudentExamsListPage() {
                   className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-6 py-3 font-extrabold text-white hover:bg-red-500"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
-                  <span>Cancel</span>
+                  <span>{t.common.cancel}</span>
                 </button>
               </div>
             </section>
@@ -153,7 +150,7 @@ export default function StudentExamsListPage() {
           <div className="space-y-4">
             {exams.length === 0 ? (
               <div className="rounded-2xl border-2 border-slate-700 bg-slate-900 p-8 text-center text-slate-300">
-                No examinations are currently assigned to you.
+                {t.studentExams.noExamsAssigned}
               </div>
             ) : (
               exams.map((ex) => (
@@ -165,8 +162,12 @@ export default function StudentExamsListPage() {
                     <h2 className="text-2xl font-bold text-white">{ex.title}</h2>
                     {ex.description && <p className="mt-1 text-slate-300">{ex.description}</p>}
                     <p className="mt-2 text-sm font-semibold text-sky-300">
-                      {ex.question_count} Questions | {ex.duration_minutes} Minutes | Language:{" "}
-                      {ex.language.toUpperCase()} | Status: {ex.availability.toUpperCase()}
+                      {t.studentExams.examMeta(
+                        ex.question_count,
+                        ex.duration_minutes,
+                        t.studentExams.langLabel(ex.language),
+                        t.studentExams.statusMap[ex.availability] || ex.availability.toUpperCase()
+                      )}
                     </p>
                   </div>
                   <div className="shrink-0">
@@ -178,7 +179,9 @@ export default function StudentExamsListPage() {
                       >
                         <PlayCircle className="h-6 w-6" aria-hidden="true" />
                         <span>
-                          {ex.availability === "in_progress" ? "Resume Exam" : "Select Exam"}
+                          {ex.availability === "in_progress"
+                            ? t.studentExams.resumeBtn
+                            : t.studentExams.selectBtn}
                         </span>
                       </button>
                     )}
@@ -188,17 +191,17 @@ export default function StudentExamsListPage() {
                         onClick={() => router.push("/student/results")}
                         className="inline-block rounded-xl border-2 border-yellow-300 px-5 py-3 font-bold text-yellow-300 hover:bg-yellow-300 hover:text-black"
                       >
-                        Completed — View Results
+                        {t.studentExams.completedBtn}
                       </button>
                     )}
                     {ex.availability === "upcoming" && (
                       <span className="inline-block rounded-xl bg-slate-800 px-4 py-3 font-bold text-slate-300">
-                        Opens Later
+                        {t.studentExams.opensLater}
                       </span>
                     )}
                     {ex.availability === "closed" && (
                       <span className="inline-block rounded-xl bg-slate-800 px-4 py-3 font-bold text-red-300">
-                        Window Closed
+                        {t.studentExams.windowClosed}
                       </span>
                     )}
                   </div>

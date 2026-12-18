@@ -5,12 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { Volume2, VolumeX, LogOut, Accessibility } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useSpeech } from "@/lib/speech/SpeechProvider";
+import { getUiText } from "@/lib/speech/translations";
 
 export function Navbar({ dark = false }: { dark?: boolean }) {
   const { user, logout, updatePreferences } = useAuth();
   const { language, setLanguage, isSpeaking, stopSpeaking, speak } = useSpeech();
   const pathname = usePathname();
   const router = useRouter();
+  const t = getUiText(language);
 
   const handleToggleLanguage = async () => {
     const next = language === "en" ? "am" : "en";
@@ -76,38 +78,38 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
                   href="/about"
                   className={pathname === "/about" ? "underline font-bold" : "hover:underline"}
                 >
-                  About
+                  {t.nav.about}
                 </Link>
                 <Link
                   href="/accessibility"
                   className={pathname === "/accessibility" ? "underline font-bold" : "hover:underline"}
                 >
-                  Accessibility Guide
+                  {t.nav.accessibilityGuide}
                 </Link>
               </>
             )}
             {user?.role === "admin" && (
               <>
-                <Link href="/admin" className="hover:underline">Dashboard</Link>
-                <Link href="/admin/users" className="hover:underline">Users & Schools</Link>
-                <Link href="/admin/exams" className="hover:underline">Exams</Link>
-                <Link href="/admin/settings" className="hover:underline">Settings</Link>
-                <Link href="/admin/analytics" className="hover:underline">Analytics</Link>
+                <Link href="/admin" className="hover:underline">{t.nav.dashboard}</Link>
+                <Link href="/admin/users" className="hover:underline">{t.nav.usersAndSchools}</Link>
+                <Link href="/admin/exams" className="hover:underline">{t.nav.exams}</Link>
+                <Link href="/admin/settings" className="hover:underline">{t.nav.settings}</Link>
+                <Link href="/admin/analytics" className="hover:underline">{t.nav.analytics}</Link>
               </>
             )}
             {user?.role === "teacher" && (
               <>
-                <Link href="/teacher" className="hover:underline">Dashboard</Link>
-                <Link href="/teacher/exams/new" className="hover:underline">Create Exam</Link>
+                <Link href="/teacher" className="hover:underline">{t.nav.dashboard}</Link>
+                <Link href="/teacher/exams/new" className="hover:underline">{t.nav.createExam}</Link>
               </>
             )}
             {user?.role === "student" && (
               <>
-                <Link href="/student" className="hover:underline">Dashboard</Link>
-                <Link href="/student/exams" className="hover:underline">Available Exams</Link>
-                <Link href="/student/calibration" className="hover:underline">Gesture Calibration</Link>
-                <Link href="/student/audio-test" className="hover:underline">Audio Test</Link>
-                <Link href="/student/results" className="hover:underline">Results</Link>
+                <Link href="/student" className="hover:underline">{t.nav.dashboard}</Link>
+                <Link href="/student/exams" className="hover:underline">{t.nav.availableExams}</Link>
+                <Link href="/student/calibration" className="hover:underline">{t.nav.gestureCalibration}</Link>
+                <Link href="/student/audio-test" className="hover:underline">{t.nav.audioTest}</Link>
+                <Link href="/student/results" className="hover:underline">{t.nav.results}</Link>
               </>
             )}
           </div>
@@ -117,7 +119,7 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
           <button
             type="button"
             onClick={handleToggleLanguage}
-            aria-label={`Switch speech and interface language. Current: ${language === "en" ? "English" : "Amharic"}`}
+            aria-label={t.common.languageToggleAria}
             className={
               dark
                 ? "rounded-lg border-2 border-yellow-300 px-3 py-2 text-sm font-bold text-yellow-300 hover:bg-yellow-300 hover:text-black"
@@ -131,11 +133,11 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
             <button
               type="button"
               onClick={stopSpeaking}
-              aria-label="Stop speech output"
+              aria-label={t.common.stopAudio}
               className="flex items-center gap-1 rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-bold text-black hover:bg-amber-300"
             >
               <VolumeX className="h-4 w-4" aria-hidden="true" />
-              <span>Stop Audio</span>
+              <span>{t.common.stopAudio}</span>
             </button>
           )}
 
@@ -145,11 +147,11 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
               onClick={() =>
                 speak(
                   user
-                    ? `Signed in as ${user.full_name}, role ${user.role}.`
-                    : "Welcome to HandExam AI, an accessible examination platform."
+                    ? t.common.signedInSpeak(user.full_name, user.role)
+                    : t.common.guestSpeak
                 )
               }
-              aria-label="Announce current user and page"
+              aria-label={t.common.speak}
               className={
                 dark
                   ? "flex items-center gap-1 rounded-lg border border-sky-400 px-3 py-2 text-sm font-semibold text-sky-300 hover:bg-sky-900/40"
@@ -157,14 +159,14 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
               }
             >
               <Volume2 className="h-4 w-4" aria-hidden="true" />
-              <span className="sr-only sm:not-sr-only">Speak</span>
+              <span className="sr-only sm:not-sr-only">{t.common.speak}</span>
             </button>
           )}
 
           {user ? (
             <div className="flex items-center gap-2">
               <span className="hidden text-sm font-medium sm:inline">
-                {user.full_name} ({user.role})
+                {user.full_name} ({t.common.roleLabel(user.role)})
               </span>
               <button
                 type="button"
@@ -176,7 +178,7 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
                 }
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
-                <span>Sign Out</span>
+                <span>{t.common.signOut}</span>
               </button>
             </div>
           ) : (
@@ -184,7 +186,7 @@ export function Navbar({ dark = false }: { dark?: boolean }) {
               href="/login"
               className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800"
             >
-              Login
+              {t.common.login}
             </Link>
           )}
         </div>

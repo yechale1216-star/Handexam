@@ -16,6 +16,7 @@ export interface GestureDetectionResult {
   confidence: number;
   uncertain: boolean;
   message: string;
+  message_am?: string | null;
   normalized_vector?: number[] | null;
   hand_position?: HandPositionInfo | null;
   engine: string;

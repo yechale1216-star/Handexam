@@ -24,7 +24,7 @@ export function AudioFeedback() {
         onClick={repeatLast}
         className="shrink-0 rounded border border-sky-400 px-2.5 py-1 text-xs font-bold text-sky-200 hover:bg-sky-900"
       >
-        Repeat
+        {snapshot.assistantLanguage === "am" ? "ድገም" : "Repeat"}
       </button>
     </div>
   );

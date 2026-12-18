@@ -109,6 +109,8 @@ GESTURE_CATALOG: list[dict[str, str]] = [
     },
 ]
 
+GESTURE_LABELS_AM: dict[str, str] = {item["id"]: item["label_am"] for item in GESTURE_CATALOG}
+
 _HAND_MODEL_PATH = Path(__file__).resolve().parent.parent.parent / "models" / "hand_landmarker.task"
 _hands_instance = None
 _landmarker_instance = None
@@ -341,8 +343,11 @@ def classify_landmarks(
 
     if uncertain:
         msg = "Uncertain gesture detected. Please hold your hand clearly in front of the camera and repeat."
+        msg_am = "የእጅ ምልክቱ ግልጽ አይደለም። እባክዎ እጅዎን በግልጽ በካሜራው ፊት ይያዙና ይድገሙ።"
     else:
+        label_am = GESTURE_LABELS_AM.get(top_gesture, top_gesture.replace("_", " "))
         msg = f"Detected {top_gesture.replace('_', ' ')} with {int(top_conf * 100)}% confidence."
+        msg_am = f"{label_am} በ{int(top_conf * 100)}% እርግጠኝነት ተለይቷል።"
 
     return {
         "hand_detected": True,
@@ -351,6 +356,7 @@ def classify_landmarks(
         "confidence": round(top_conf, 4),
         "uncertain": uncertain,
         "message": msg,
+        "message_am": msg_am,
         "finger_states": states,
         "normalized_vector": norm_vec,
         "hand_position": compute_hand_position(points),
@@ -419,6 +425,7 @@ def analyze_frame_or_landmarks(
                 "confidence": 0.0,
                 "uncertain": True,
                 "message": "Could not read camera frame. Please check camera permissions.",
+                "message_am": "የካሜራውን ምስል ማንበብ አልተቻለም። እባክዎ የካሜራ ፈቃድን ያረጋግጡ።",
                 "engine": engine,
             }
         if engine == "mediapipe_unavailable":
@@ -429,6 +436,7 @@ def analyze_frame_or_landmarks(
                 "confidence": 0.0,
                 "uncertain": True,
                 "message": "Hand landmarker model not initialized on server. Use client landmarks or keyboard input.",
+                "message_am": "የእጅ ምልክት መለያ ሞዴል በሰርቨር ላይ አልተጀመረም። የቁልፍ ሰሌዳ ግቤትን ይጠቀሙ።",
                 "engine": engine,
             }
         if not pts:
@@ -439,6 +447,7 @@ def analyze_frame_or_landmarks(
                 "confidence": 0.0,
                 "uncertain": True,
                 "message": "No hand detected. Please position your hand clearly inside the camera view.",
+                "message_am": "በካሜራው ውስጥ እጅ አልታየም። እባክዎ እጅዎን በግልጽ በካሜራው ፊት ያድርጉ።",
                 "engine": engine,
             }
         return classify_landmarks(
@@ -456,5 +465,6 @@ def analyze_frame_or_landmarks(
         "confidence": 0.0,
         "uncertain": True,
         "message": "No camera frame or landmark data received.",
+        "message_am": "ምንም የካሜራ ምስል ወይም የእጅ መረጃ አልተላከም።",
         "engine": "none",
     }

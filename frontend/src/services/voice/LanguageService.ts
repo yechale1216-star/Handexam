@@ -12,8 +12,9 @@ export class LanguageService {
   private assistantLang: AppLanguage = "en";
   private examLang: AppLanguage = "en";
 
-  constructor() {
-    if (typeof window !== "undefined") {
+  hydrateFromStorage() {
+    if (typeof window === "undefined") return;
+    try {
       const savedAssistant = localStorage.getItem(STORAGE_ASSISTANT_LANG);
       const savedExam = localStorage.getItem(STORAGE_EXAM_LANG);
       if (savedAssistant === "en" || savedAssistant === "am") {
@@ -22,6 +23,9 @@ export class LanguageService {
       if (savedExam === "en" || savedExam === "am") {
         this.examLang = savedExam;
       }
+      document.documentElement.lang = this.assistantLang;
+    } catch {
+      // ignore storage errors
     }
   }
 
@@ -33,6 +37,7 @@ export class LanguageService {
     this.assistantLang = lang;
     if (typeof window !== "undefined") {
       localStorage.setItem(STORAGE_ASSISTANT_LANG, lang);
+      document.documentElement.lang = lang;
     }
   }
 
@@ -65,8 +70,12 @@ export class LanguageService {
 
 export const BILINGUAL_PROMPTS = {
   landingWelcome: {
-    en: "Welcome to HandExam AI. Would you like to sign in or create an account?",
-    am: "እንኳን ወደ HandExam AI በደህና መጡ። መግባት ወይስ አዲስ መለያ መፍጠር ይፈልጋሉ?",
+    en: "Hello! Welcome to HandExam AI. I'm your examination assistant. How can I help you today?",
+    am: "ሰላም! እንኳን ወደ HandExam AI በደህና መጡ። እኔ የፈተና ረዳትዎ ነኝ። ዛሬ እንዴት ልረዳዎት እችላለሁ?",
+  },
+  landingInstructions: {
+    en: "HandExam AI lets you navigate and complete examinations completely by voice, keyboard, or hand gestures. On this page, say Start Examination to open your exam, Practice to try a guided sample test, Help to hear commands, or Repeat to hear the welcome again. You can also press Alt plus V anytime to activate voice listening.",
+    am: "HandExam AI ፈተናዎችን በድምጽ፣ በቁልፍ ሰሌዳ ወይም በእጅ ምልክት እንዲወስዱ ያስችልዎታል። በዚህ ገጽ ላይ ፈተና ጀምር፣ ልምምድ፣ እርዳታ ወይም ድገም ማለት ይችላሉ። በማንኛውም ጊዜ Alt+V መጫን ይችላሉ።",
   },
   loginGuide: {
     en: "Sign in page. Enter your student email ID, then enter your password, and press Enter to sign in. Passwords are never spoken aloud.",

@@ -23,6 +23,7 @@ import {
 import { AudioFeedback } from "@/components/accessibility/AudioFeedback";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { SPEECH_PHRASES, LangCode } from "@/lib/speech/i18n";
+import { getUiText } from "@/lib/speech/translations";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
 import { useExamAccessibility } from "@/hooks/useExamAccessibility";
 import { InterpretedCommand } from "@/services/voice/CommandInterpreter";
@@ -63,6 +64,7 @@ export default function TakeExamPage() {
   const [writtenDraft, setWrittenDraft] = useState<string>("");
   const [cameraActive, setCameraActive] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [submitConfirmPending, setSubmitConfirmPending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -85,6 +87,7 @@ export default function TakeExamPage() {
   const { assistant, snapshot } = useExamAccessibility("exam_mode");
   const assistantLang: LangCode = snapshot.assistantLanguage;
   const examLang: LangCode = (exam?.language === "am" ? "am" : "en") as LangCode;
+  const t = getUiText(assistantLang);
 
   useEffect(() => {
     readerRef.current = new QuestionReader(assistant);
@@ -95,6 +98,7 @@ export default function TakeExamPage() {
       if (nextIdx < 0 || nextIdx >= questions.length) return;
       if (pendingTimeoutRef.current) clearTimeout(pendingTimeoutRef.current);
       setReviewOpen(false);
+      setSubmitConfirmPending(false);
       stateManager.transition("MOVING_TO_NEXT_QUESTION", {
         currentQuestionIndex: nextIdx,
         pendingOption: null,
@@ -112,61 +116,6 @@ export default function TakeExamPage() {
     },
     [examLang, questions, stateManager]
   );
-
-  const handleVoiceNavCommand = useCallback(
-    (cmd: InterpretedCommand): boolean => {
-      if (!currentQuestion) return false;
-      switch (cmd.type) {
-        case "NAV_NEXT":
-          goQuestion(currentIdx + 1);
-          return true;
-        case "NAV_PREV":
-          goQuestion(currentIdx - 1);
-          return true;
-        case "NAV_REPEAT":
-          readerRef.current?.readQuestionAndOptions(
-            currentQuestion,
-            currentIdx,
-            questions.length,
-            examLang
-          );
-          return true;
-        case "REPEAT_OPTIONS":
-          readerRef.current?.readOptionsOnly(currentQuestion, examLang);
-          return true;
-        case "READ_INSTRUCTIONS":
-          if (exam) {
-            readerRef.current?.readInstructions(
-              exam.title,
-              exam.instructions,
-              questions.length,
-              Math.ceil(remainingSeconds / 60),
-              examLang
-            );
-          }
-          return true;
-        case "CHECK_TIME":
-          readerRef.current?.readRemainingTime(remainingSeconds, assistantLang);
-          return true;
-        default:
-          return false;
-      }
-    },
-    [
-      assistantLang,
-      currentIdx,
-      currentQuestion,
-      exam,
-      examLang,
-      goQuestion,
-      questions.length,
-      remainingSeconds,
-    ]
-  );
-
-  useEffect(() => {
-    return assistant.registerHandler("exam_mode_nav", handleVoiceNavCommand);
-  }, [assistant, handleVoiceNavCommand]);
 
   // Start or resume attempt
   useEffect(() => {
@@ -225,11 +174,12 @@ export default function TakeExamPage() {
     };
   }, [assistant, assistantLang, params.id, stateManager]);
 
-  // Keep written draft synced on question switch
+  // Keep written draft and live assistant question context synced
   useEffect(() => {
     if (!currentQuestion) return;
     setWrittenDraft(answers[currentQuestion.id]?.written_response || "");
-  }, [answers, currentIdx, currentQuestion]);
+    assistant.setActiveQuestion(currentQuestion);
+  }, [answers, assistant, currentIdx, currentQuestion]);
 
   const handleSubmitExam = useCallback(async () => {
     if (!attemptId || submitting || examSnap.state === "EXAM_SUBMITTED") return;
@@ -305,6 +255,18 @@ export default function TakeExamPage() {
 
   const cancelSelection = useCallback(() => {
     if (pendingTimeoutRef.current) clearTimeout(pendingTimeoutRef.current);
+    if (submitConfirmPending) {
+      setSubmitConfirmPending(false);
+      stateManager.transition("WAITING_FOR_SELECTION");
+      assistant.feedback.cancel(
+        {
+          en: "Submission cancelled. Continuing your examination.",
+          am: "መላክ ተሰርዟል። ፈተናዎን ይቀጥሉ።",
+        },
+        { lang: assistantLang }
+      );
+      return;
+    }
     stateManager.transition("WAITING_FOR_SELECTION", {
       pendingOption: null,
       pendingMethod: null,
@@ -314,7 +276,7 @@ export default function TakeExamPage() {
       lang: assistantLang,
       earcon: "cancel",
     });
-  }, [assistant, assistantLang, stateManager]);
+  }, [assistant, assistantLang, stateManager, submitConfirmPending]);
 
   const selectOptionPending = useCallback(
     (
@@ -357,12 +319,10 @@ export default function TakeExamPage() {
             pendingMethod: null,
             pendingConfidence: null,
           });
-          assistant.speak(
-            assistantLang === "am"
-              ? "ማረጋገጫ ጊዜው አልፏል። ምርጫዎ አልተቀመጠም፤ እባክዎ እንደገና ይምረጡ።"
-              : "Confirmation timed out. Your pending selection was cleared; please select your answer again.",
-            { lang: assistantLang, earcon: "uncertain" }
-          );
+          assistant.speak(t.examMode.timeoutCleared, {
+            lang: assistantLang,
+            earcon: "uncertain",
+          });
         }
       }, 20000);
     },
@@ -384,7 +344,7 @@ export default function TakeExamPage() {
       const pendingOpt = examSnap.pendingOption;
       const pendingMethod = examSnap.pendingMethod || "button";
       if (!pendingOpt) {
-        assistant.speak("No pending option selected. Choose A, B, C, or D first.", {
+        assistant.speak(t.examMode.noPendingSpeech, {
           lang: assistantLang,
           earcon: "uncertain",
         });
@@ -418,7 +378,7 @@ export default function TakeExamPage() {
           writtenResponse: writtenDraft,
         });
         setAnswers((prev) => ({ ...prev, [currentQuestion.id]: saved }));
-        assistant.speak("Written answer saved and confirmed.", {
+        assistant.speak(t.examMode.writtenSavedSpeech, {
           lang: assistantLang,
           earcon: "confirm",
         });
@@ -507,17 +467,11 @@ export default function TakeExamPage() {
   const handleHandPresence = useCallback(
     (detected: boolean) => {
       assistant.speak(
-        detected
-          ? assistantLang === "am"
-            ? "እጅዎ ታይቷል።"
-            : "Hand detected."
-          : assistantLang === "am"
-          ? "እጅዎ አይታይም።"
-          : "No hand detected in view.",
+        detected ? t.examMode.handDetected : t.examMode.noHand,
         { lang: assistantLang, interrupt: false }
       );
     },
-    [assistant, assistantLang]
+    [assistant, assistantLang, t.examMode.handDetected, t.examMode.noHand]
   );
 
   // Accessible non-voice keyboard fallback (never conflicts with textarea typing)
@@ -578,6 +532,99 @@ export default function TakeExamPage() {
     [answers]
   );
 
+  const handleVoiceExamCommand = useCallback(
+    (cmd: InterpretedCommand): boolean => {
+      if (!currentQuestion) return false;
+      switch (cmd.type) {
+        case "SELECT_OPTION":
+          if (cmd.selectedOption) {
+            setSubmitConfirmPending(false);
+            selectOptionPending(cmd.selectedOption, "voice");
+            return true;
+          }
+          return false;
+        case "CONFIRM_ACTION":
+          if (submitConfirmPending) {
+            setSubmitConfirmPending(false);
+            void handleSubmitExam();
+            return true;
+          }
+          void confirmSelection();
+          return true;
+        case "CANCEL_ACTION":
+          cancelSelection();
+          return true;
+        case "SUBMIT_EXAM":
+          setReviewOpen(true);
+          setSubmitConfirmPending(true);
+          stateManager.transition("EXAM_SUBMIT_CONFIRMATION");
+          assistant.feedback.warn(
+            {
+              en: `You have answered ${answeredCount} of ${questions.length} questions. You are about to submit your examination. Would you like to confirm submission? Say Confirm or Yes to submit, or Cancel to keep working.`,
+              am: `ከ${questions.length} ጥያቄዎች ${answeredCount} መልሰዋል። ፈተናዎን ሊልኩ ነው። መላክን ማረጋገጥ ይፈልጋሉ? ለመላክ አረጋግጥ ወይም አዎ ይበሉ፣ ወይም ለመቀጠል ሰርዝ ይበሉ።`,
+            },
+            { lang: assistantLang }
+          );
+          return true;
+        case "NAV_NEXT":
+          goQuestion(currentIdx + 1);
+          return true;
+        case "NAV_PREV":
+          goQuestion(currentIdx - 1);
+          return true;
+        case "NAV_REPEAT":
+          readerRef.current?.readQuestionAndOptions(
+            currentQuestion,
+            currentIdx,
+            questions.length,
+            examLang
+          );
+          return true;
+        case "REPEAT_OPTIONS":
+          readerRef.current?.readOptionsOnly(currentQuestion, examLang);
+          return true;
+        case "READ_INSTRUCTIONS":
+          if (exam) {
+            readerRef.current?.readInstructions(
+              exam.title,
+              exam.instructions,
+              questions.length,
+              Math.ceil(remainingSeconds / 60),
+              examLang
+            );
+          }
+          return true;
+        case "CHECK_TIME":
+          readerRef.current?.readRemainingTime(remainingSeconds, assistantLang);
+          return true;
+        default:
+          return false;
+      }
+    },
+    [
+      answeredCount,
+      assistant.feedback,
+      assistantLang,
+      cancelSelection,
+      confirmSelection,
+      currentIdx,
+      currentQuestion,
+      exam,
+      examLang,
+      goQuestion,
+      handleSubmitExam,
+      questions.length,
+      remainingSeconds,
+      selectOptionPending,
+      stateManager,
+      submitConfirmPending,
+    ]
+  );
+
+  useEffect(() => {
+    return assistant.registerHandler("exam_mode_nav", handleVoiceExamCommand);
+  }, [assistant, handleVoiceExamCommand]);
+
   const mins = Math.floor(remainingSeconds / 60);
   const secs = remainingSeconds % 60;
 
@@ -590,11 +637,11 @@ export default function TakeExamPage() {
 
           {loading ? (
             <p role="status" className="py-12 text-center text-xl font-bold">
-              Loading examination session...
+              {t.examMode.loading}
             </p>
           ) : errorMsg && !exam ? (
             <div role="alert" className="rounded-2xl border-2 border-red-400 bg-red-950 p-6">
-              <h1 className="text-2xl font-bold text-red-200">Unable to Start Examination</h1>
+              <h1 className="text-2xl font-bold text-red-200">{t.examMode.unableTitle}</h1>
               <p className="mt-2">{errorMsg}</p>
             </div>
           ) : (
@@ -606,8 +653,12 @@ export default function TakeExamPage() {
                 <div>
                   <h1 className="text-2xl font-extrabold text-yellow-300">{exam?.title}</h1>
                   <p className="text-sm text-slate-300">
-                    Question {currentIdx + 1} of {questions.length} | Answered: {answeredCount}/
-                    {questions.length} | State: <span className="font-mono text-sky-300">{examSnap.state}</span>
+                    {t.examMode.questionProgress(
+                      currentIdx + 1,
+                      questions.length,
+                      answeredCount,
+                      examSnap.state
+                    )}
                   </p>
                 </div>
 
@@ -615,7 +666,7 @@ export default function TakeExamPage() {
                   <button
                     type="button"
                     onClick={() => readerRef.current?.readRemainingTime(remainingSeconds, assistantLang)}
-                    aria-label={`Remaining time ${mins} minutes and ${secs} seconds. Click to hear aloud.`}
+                    aria-label={SPEECH_PHRASES[assistantLang].remainingTime(mins, secs)}
                     className="flex items-center gap-2 rounded-xl border-2 border-sky-400 bg-slate-950 px-4 py-3 font-mono text-lg font-extrabold text-sky-300"
                   >
                     <Clock className="h-5 w-5" aria-hidden="true" />
@@ -635,7 +686,7 @@ export default function TakeExamPage() {
                     }`}
                   >
                     <Camera className="h-5 w-5" aria-hidden="true" />
-                    <span>{cameraActive ? "Gesture Camera ON" : "Enable Gesture Camera"}</span>
+                    <span>{cameraActive ? t.examMode.cameraOn : t.examMode.cameraOff}</span>
                   </button>
                 </div>
               </section>
@@ -658,7 +709,7 @@ export default function TakeExamPage() {
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span className="rounded-full bg-sky-900 px-4 py-1 text-sm font-bold text-sky-200">
-                          Question {currentIdx + 1} ({currentQuestion.points} pts)
+                          {t.examMode.questionBadge(currentIdx + 1, currentQuestion.points)}
                         </span>
                         <div className="flex flex-wrap gap-2">
                           <button
@@ -674,7 +725,7 @@ export default function TakeExamPage() {
                             className="flex items-center gap-2 rounded-xl bg-yellow-400 px-4 py-2.5 text-sm font-extrabold text-black hover:bg-yellow-300"
                           >
                             <Volume2 className="h-5 w-5" aria-hidden="true" />
-                            <span>Read Question (R)</span>
+                            <span>{t.examMode.readQuestion}</span>
                           </button>
                           <button
                             type="button"
@@ -689,7 +740,7 @@ export default function TakeExamPage() {
                             className="flex items-center gap-1 rounded-xl border border-slate-500 px-3 py-2 text-sm font-semibold hover:bg-slate-800"
                           >
                             <HelpCircle className="h-4 w-4" aria-hidden="true" />
-                            <span>Check Answer</span>
+                            <span>{t.examMode.checkAnswer}</span>
                           </button>
                         </div>
                       </div>
@@ -701,7 +752,7 @@ export default function TakeExamPage() {
                       {currentQuestion.audio_url && (
                         <div className="rounded-xl bg-slate-950 p-3">
                           <p className="mb-2 text-xs font-bold uppercase text-sky-300">
-                            Teacher Audio Attachment
+                            {t.examMode.teacherAudio}
                           </p>
                           <audio
                             controls
@@ -737,9 +788,13 @@ export default function TakeExamPage() {
                                   </span>
                                   {opt.text}
                                 </span>
-                                {isPending && <span className="text-sm uppercase">Pending Confirm</span>}
+                                {isPending && (
+                                  <span className="text-sm uppercase">{t.examMode.pendingConfirm}</span>
+                                )}
                                 {!isPending && isConfirmed && (
-                                  <span className="text-sm uppercase text-emerald-300">Confirmed</span>
+                                  <span className="text-sm uppercase text-emerald-300">
+                                    {t.examMode.confirmed}
+                                  </span>
                                 )}
                               </button>
                             );
@@ -748,14 +803,14 @@ export default function TakeExamPage() {
                       ) : (
                         <div className="space-y-3">
                           <label htmlFor="written-ans" className="block font-bold text-yellow-300">
-                            Your Written Response
+                            {t.examMode.writtenLabel}
                           </label>
                           <textarea
                             id="written-ans"
                             rows={5}
                             value={writtenDraft}
                             onChange={(e) => setWrittenDraft(e.target.value)}
-                            placeholder="Type your response here..."
+                            placeholder={t.examMode.writtenPlaceholder}
                             className="w-full rounded-xl border-2 border-slate-600 bg-slate-950 p-4 text-lg text-white focus:border-yellow-400"
                           />
                           <button
@@ -763,7 +818,7 @@ export default function TakeExamPage() {
                             onClick={confirmSelection}
                             className="rounded-xl bg-emerald-500 px-6 py-4 text-base font-extrabold text-black hover:bg-emerald-400"
                           >
-                            Save Written Answer
+                            {t.examMode.saveWritten}
                           </button>
                         </div>
                       )}
@@ -775,7 +830,7 @@ export default function TakeExamPage() {
                           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-yellow-300 bg-yellow-950/70 p-4"
                         >
                           <p className="text-lg font-bold text-yellow-200">
-                            Pending Option {examSnap.pendingOption} — Perform Confirm gesture or press Enter to record.
+                            {t.examMode.pendingBanner(examSnap.pendingOption)}
                           </p>
                           <div className="flex gap-3">
                             <button
@@ -784,7 +839,7 @@ export default function TakeExamPage() {
                               className="flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 font-extrabold text-black hover:bg-emerald-400"
                             >
                               <Check className="h-5 w-5" aria-hidden="true" />
-                              <span>Confirm (Enter)</span>
+                              <span>{t.examMode.confirmBtn}</span>
                             </button>
                             <button
                               type="button"
@@ -792,7 +847,7 @@ export default function TakeExamPage() {
                               className="flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3 font-extrabold text-white hover:bg-red-500"
                             >
                               <X className="h-5 w-5" aria-hidden="true" />
-                              <span>Cancel (Esc)</span>
+                              <span>{t.examMode.cancelBtn}</span>
                             </button>
                           </div>
                         </div>
@@ -806,7 +861,7 @@ export default function TakeExamPage() {
                           className="flex items-center gap-2 rounded-xl border-2 border-slate-500 px-5 py-3 font-bold disabled:opacity-40"
                         >
                           <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                          <span>Previous (P)</span>
+                          <span>{t.examMode.prevBtn}</span>
                         </button>
 
                         <button
@@ -814,12 +869,12 @@ export default function TakeExamPage() {
                           onClick={() => {
                             setReviewOpen((v) => !v);
                             assistant.speak(
-                              `Review mode. You have answered ${answeredCount} of ${questions.length} questions.`
+                              t.examMode.reviewSpeech(answeredCount, questions.length)
                             );
                           }}
                           className="rounded-xl border-2 border-yellow-400 px-5 py-3 font-bold text-yellow-300 hover:bg-yellow-400 hover:text-black"
                         >
-                          Review &amp; Submit (S)
+                          {t.examMode.reviewBtn}
                         </button>
 
                         <button
@@ -828,7 +883,7 @@ export default function TakeExamPage() {
                           onClick={() => goQuestion(currentIdx + 1)}
                           className="flex items-center gap-2 rounded-xl border-2 border-slate-500 px-5 py-3 font-bold disabled:opacity-40"
                         >
-                          <span>Next (N)</span>
+                          <span>{t.examMode.nextBtn}</span>
                           <ChevronRight className="h-5 w-5" aria-hidden="true" />
                         </button>
                       </div>
@@ -854,11 +909,11 @@ export default function TakeExamPage() {
                   />
 
                   <div className="rounded-xl border-2 border-slate-700 bg-slate-900 p-4 text-sm space-y-2">
-                    <h3 className="font-bold text-yellow-300">Examination Mode Rules &amp; Controls</h3>
-                    <p><strong>Answers (Gesture / Keyboard Only):</strong> 1–4 fingers = A–D, Open Palm = Confirm, Fist = Cancel.</p>
-                    <p><strong>Gesture Nav:</strong> Thumb only = Next, Thumb+Index L = Previous, Pinky = Repeat.</p>
-                    <p><strong>Voice Nav (Alt+V):</strong> &ldquo;Next question&rdquo;, &ldquo;Previous question&rdquo;, &ldquo;Repeat question&rdquo;, &ldquo;Repeat options&rdquo;, &ldquo;How much time remains&rdquo;. Voice answers are blocked.</p>
-                    <p><strong>Keyboard Fallback:</strong> A–D / 1–4 select, Enter confirm, Esc cancel, R repeat, N/P navigate, T time.</p>
+                    <h3 className="font-bold text-yellow-300">{t.examMode.rulesTitle}</h3>
+                    <p>{t.examMode.rulesAnswers}</p>
+                    <p>{t.examMode.rulesGestureNav}</p>
+                    <p>{t.examMode.rulesVoiceNav}</p>
+                    <p>{t.examMode.rulesKeyboard}</p>
                   </div>
                 </aside>
               </div>
@@ -869,11 +924,10 @@ export default function TakeExamPage() {
                   className="rounded-2xl border-2 border-emerald-400 bg-slate-900 p-6 space-y-4"
                 >
                   <h2 className="text-2xl font-extrabold text-emerald-300">
-                    Review Before Final Submission
+                    {t.examMode.reviewTitle}
                   </h2>
                   <p className="text-slate-200">
-                    You have confirmed answers for <strong>{answeredCount}</strong> out of{" "}
-                    <strong>{questions.length}</strong> questions.
+                    {t.examMode.reviewDesc(answeredCount, questions.length)}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-3 md:grid-cols-5">
                     {questions.map((q, idx) => {
@@ -889,7 +943,11 @@ export default function TakeExamPage() {
                               : "border-amber-400 bg-amber-950 text-amber-200"
                           }`}
                         >
-                          Q{idx + 1}: {a?.selected_option || (a?.written_response ? "Written" : "Unanswered")}
+                          Q{idx + 1}:{" "}
+                          {a?.selected_option ||
+                            (a?.written_response
+                              ? t.examMode.writtenShort
+                              : t.examMode.unansweredShort)}
                         </button>
                       );
                     })}
@@ -902,7 +960,7 @@ export default function TakeExamPage() {
                       className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-8 py-4 text-lg font-extrabold text-black hover:bg-emerald-400 disabled:opacity-60"
                     >
                       <Send className="h-5 w-5" aria-hidden="true" />
-                      <span>{submitting ? "Submitting..." : "Submit Final Examination"}</span>
+                      <span>{submitting ? t.examMode.submitting : t.examMode.submitFinal}</span>
                     </button>
                   </div>
                 </section>

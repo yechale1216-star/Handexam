@@ -1,5 +1,17 @@
+import { API_BASE_URL } from "@/lib/api";
 import { EarconKind, playEarcon } from "@/lib/speech/earcons";
 import { AppLanguage } from "./LanguageService";
+
+export type AmharicNeuralVoiceId = "am-ET-MekdesNeural" | "am-ET-AmehaNeural";
+export type EnglishNeuralVoiceId =
+  | "en-US-AvaMultilingualNeural"
+  | "en-US-AndrewMultilingualNeural"
+  | "en-US-EmmaMultilingualNeural"
+  | "en-US-AriaNeural";
+export type NeuralVoiceId = AmharicNeuralVoiceId | EnglishNeuralVoiceId;
+
+const STORAGE_AM_VOICE = "handexam_am_neural_voice";
+const STORAGE_EN_VOICE = "handexam_en_neural_voice";
 
 export interface TTSOptions {
   lang?: AppLanguage;
@@ -7,14 +19,23 @@ export interface TTSOptions {
   volume?: number;
   interrupt?: boolean;
   earcon?: EarconKind;
+  voiceId?: NeuralVoiceId;
+  onStart?: () => void;
   onEnd?: () => void;
+  onError?: (reason?: string) => void;
 }
 
 export interface TTSAdapter {
   readonly name: string;
   isAvailable(): boolean;
   hasVoiceForLanguage(lang: AppLanguage): boolean;
-  speak(text: string, opts: Required<Pick<TTSOptions, "lang" | "rate" | "volume" | "interrupt">>, onStart: () => void, onEnd: () => void): void;
+  speak(
+    text: string,
+    opts: Required<Pick<TTSOptions, "lang" | "rate" | "volume" | "interrupt">>,
+    onStart: () => void,
+    onEnd: () => void,
+    onError: (reason?: string) => void
+  ): void;
   stop(): void;
 }
 
@@ -36,7 +57,7 @@ class WebSpeechTTSAdapter implements TTSAdapter {
     load();
     if (!this.listenersReady) {
       this.listenersReady = true;
-      window.speechSynthesis.onvoiceschanged = load;
+      window.speechSynthesis.addEventListener("voiceschanged", load);
     }
   }
 
@@ -49,18 +70,43 @@ class WebSpeechTTSAdapter implements TTSAdapter {
     return typeof window !== "undefined" && "speechSynthesis" in window;
   }
 
+  private findVoiceForLanguage(lang: AppLanguage): SpeechSynthesisVoice | undefined {
+    const voices = this.getVoices();
+    const norm = (v: SpeechSynthesisVoice) => v.lang.toLowerCase().replace("_", "-");
+    if (lang === "am") {
+      return (
+        voices.find((v) => norm(v) === "am-et") ||
+        voices.find((v) => norm(v).startsWith("am"))
+      );
+    }
+    const enVoices = voices.filter((v) => norm(v).startsWith("en"));
+    return (
+      enVoices.find((v) =>
+        /natural|google us english|aria|jenny|samantha|zira/i.test(v.name)
+      ) ||
+      voices.find((v) => norm(v) === "en-us") ||
+      enVoices[0] ||
+      voices.find((v) => v.default) ||
+      voices[0]
+    );
+  }
+
   hasVoiceForLanguage(lang: AppLanguage): boolean {
     const prefix = lang === "am" ? "am" : "en";
-    return this.getVoices().some((v) => v.lang.toLowerCase().startsWith(prefix));
+    return this.getVoices().some((v) =>
+      v.lang.toLowerCase().replace("_", "-").startsWith(prefix)
+    );
   }
 
   speak(
     text: string,
     opts: Required<Pick<TTSOptions, "lang" | "rate" | "volume" | "interrupt">>,
     onStart: () => void,
-    onEnd: () => void
+    onEnd: () => void,
+    onError: (reason?: string) => void
   ) {
     if (!this.isAvailable()) {
+      onError("speech_synthesis_unavailable");
       onEnd();
       return;
     }
@@ -72,19 +118,17 @@ class WebSpeechTTSAdapter implements TTSAdapter {
     utt.volume = Math.max(0.0, Math.min(1.0, opts.volume));
     utt.lang = opts.lang === "am" ? "am-ET" : "en-US";
 
-    const voices = this.getVoices();
-    if (voices.length > 0) {
-      const prefix = opts.lang === "am" ? "am" : "en";
-      const match =
-        voices.find((v) => v.lang.toLowerCase().startsWith(prefix)) ||
-        voices.find((v) => v.default) ||
-        voices[0];
-      if (match) utt.voice = match;
+    const match = this.findVoiceForLanguage(opts.lang);
+    if (match) {
+      utt.voice = match;
     }
 
     utt.onstart = onStart;
     utt.onend = onEnd;
-    utt.onerror = onEnd;
+    utt.onerror = (event: SpeechSynthesisErrorEvent) => {
+      onError(event?.error || "tts_error");
+      onEnd();
+    };
     window.speechSynthesis.speak(utt);
   }
 
@@ -95,17 +139,205 @@ class WebSpeechTTSAdapter implements TTSAdapter {
   }
 }
 
+class NeuralBackendTTSAdapter {
+  private currentAudio: HTMLAudioElement | null = null;
+  private abortController: AbortController | null = null;
+  private audioCache = new Map<string, string>();
+  private backendAvailable: boolean | null = null;
+  private lastProbeAt = 0;
+  private sequenceId = 0;
+
+  isAvailable(): boolean {
+    if (this.backendAvailable === false && Date.now() - this.lastProbeAt > 10000) {
+      void this.probeAvailability();
+    }
+    return this.backendAvailable === true;
+  }
+
+  canAttempt(): boolean {
+    if (this.backendAvailable === false && Date.now() - this.lastProbeAt > 10000) {
+      return true;
+    }
+    return this.backendAvailable !== false;
+  }
+
+  async probeAvailability(): Promise<boolean> {
+    if (typeof window === "undefined") return false;
+    this.lastProbeAt = Date.now();
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      const res = await fetch(`${API_BASE_URL}/api/tts/voices`, {
+        method: "GET",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      this.backendAvailable = res.ok;
+      return res.ok;
+    } catch {
+      this.backendAvailable = false;
+      return false;
+    }
+  }
+
+  stop() {
+    this.sequenceId += 1;
+    if (this.abortController) {
+      this.abortController.abort();
+      this.abortController = null;
+    }
+    if (this.currentAudio) {
+      this.currentAudio.pause();
+      this.currentAudio.src = "";
+      this.currentAudio = null;
+    }
+  }
+
+  async speak(
+    text: string,
+    opts: {
+      lang: AppLanguage;
+      rate: number;
+      volume: number;
+      voiceId: NeuralVoiceId;
+      interrupt: boolean;
+    },
+    onStart: () => void,
+    onEnd: () => void,
+    onError: (reason?: string) => void,
+    onFallback: () => void
+  ) {
+    if (typeof window === "undefined") {
+      onEnd();
+      return;
+    }
+
+    if (opts.interrupt) {
+      this.stop();
+    }
+    const seq = ++this.sequenceId;
+    const cacheKey = `${opts.lang}|${opts.voiceId}|${opts.rate.toFixed(1)}|${text}`;
+
+    try {
+      let blobUrl = this.audioCache.get(cacheKey);
+      if (!blobUrl) {
+        const controller = new AbortController();
+        this.abortController = controller;
+        const fetchTimer = setTimeout(() => controller.abort(), 4500);
+        const res = await fetch(`${API_BASE_URL}/api/tts/speak`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            lang: opts.lang,
+            rate: opts.rate,
+            voice: opts.voiceId,
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(fetchTimer);
+
+        if (seq !== this.sequenceId) return;
+        if (!res.ok) {
+          this.backendAvailable = false;
+          onFallback();
+          return;
+        }
+        const blob = await res.blob();
+        if (seq !== this.sequenceId) return;
+        this.backendAvailable = true;
+        blobUrl = URL.createObjectURL(blob);
+        this.audioCache.set(cacheKey, blobUrl);
+        if (this.audioCache.size > 40) {
+          const oldestKey = this.audioCache.keys().next().value;
+          if (oldestKey) {
+            const oldestUrl = this.audioCache.get(oldestKey);
+            if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+            this.audioCache.delete(oldestKey);
+          }
+        }
+      }
+
+      const audio = new Audio(blobUrl);
+      audio.volume = Math.max(0.0, Math.min(1.0, opts.volume));
+      this.currentAudio = audio;
+
+      let started = false;
+      audio.onplay = () => {
+        if (seq !== this.sequenceId) return;
+        started = true;
+        onStart();
+      };
+      audio.onended = () => {
+        if (this.currentAudio === audio) this.currentAudio = null;
+        if (seq !== this.sequenceId) return;
+        onEnd();
+      };
+      audio.onerror = () => {
+        if (this.currentAudio === audio) this.currentAudio = null;
+        if (seq !== this.sequenceId) return;
+        onFallback();
+      };
+
+      await audio.play();
+      if (!started && seq === this.sequenceId) {
+        onStart();
+      }
+    } catch (err: any) {
+      if (seq !== this.sequenceId) return;
+      if (err?.name === "AbortError") {
+        // Timeout or manual abort -> fall back to browser Web Speech API
+        onFallback();
+        return;
+      }
+      if (err?.name === "NotAllowedError") {
+        onError("not-allowed");
+        return;
+      }
+      this.backendAvailable = false;
+      onFallback();
+    }
+  }
+}
+
 export class TextToSpeechService {
-  private adapter: WebSpeechTTSAdapter;
+  private webAdapter: WebSpeechTTSAdapter;
+  private neuralAdapter: NeuralBackendTTSAdapter;
   private rate = 1.0;
   private volume = 1.0;
   private earconsEnabled = true;
+  private amharicVoice: AmharicNeuralVoiceId = "am-ET-MekdesNeural";
+  private englishVoice: EnglishNeuralVoiceId = "en-US-AvaMultilingualNeural";
   private lastUtterance = "";
   private speaking = false;
   private stateListeners = new Set<(speaking: boolean, lastText: string) => void>();
 
   constructor() {
-    this.adapter = new WebSpeechTTSAdapter();
+    this.webAdapter = new WebSpeechTTSAdapter();
+    this.neuralAdapter = new NeuralBackendTTSAdapter();
+    if (typeof window !== "undefined") {
+      try {
+        const savedVoice = localStorage.getItem(STORAGE_AM_VOICE);
+        if (
+          savedVoice === "am-ET-MekdesNeural" ||
+          savedVoice === "am-ET-AmehaNeural"
+        ) {
+          this.amharicVoice = savedVoice;
+        }
+        const savedEnVoice = localStorage.getItem(STORAGE_EN_VOICE);
+        if (
+          savedEnVoice === "en-US-AvaMultilingualNeural" ||
+          savedEnVoice === "en-US-AndrewMultilingualNeural" ||
+          savedEnVoice === "en-US-EmmaMultilingualNeural" ||
+          savedEnVoice === "en-US-AriaNeural"
+        ) {
+          this.englishVoice = savedEnVoice;
+        }
+      } catch {
+        // ignore storage errors
+      }
+      void this.neuralAdapter.probeAvailability().then(() => this.notify());
+    }
   }
 
   subscribe(fn: (speaking: boolean, lastText: string) => void): () => void {
@@ -143,12 +375,51 @@ export class TextToSpeechService {
     return this.earconsEnabled;
   }
 
+  setAmharicVoice(voice: AmharicNeuralVoiceId) {
+    this.amharicVoice = voice;
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(STORAGE_AM_VOICE, voice);
+      } catch {
+        // ignore
+      }
+    }
+    this.notify();
+  }
+
+  getAmharicVoice(): AmharicNeuralVoiceId {
+    return this.amharicVoice;
+  }
+
+  setEnglishVoice(voice: EnglishNeuralVoiceId) {
+    this.englishVoice = voice;
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(STORAGE_EN_VOICE, voice);
+      } catch {
+        // ignore
+      }
+    }
+    this.notify();
+  }
+
+  getEnglishVoice(): EnglishNeuralVoiceId {
+    return this.englishVoice;
+  }
+
   getAvailableVoices(): SpeechSynthesisVoice[] {
-    return this.adapter.getVoices();
+    return this.webAdapter.getVoices();
   }
 
   hasAmharicVoice(): boolean {
-    return this.adapter.hasVoiceForLanguage("am");
+    return (
+      this.webAdapter.hasVoiceForLanguage("am") ||
+      this.neuralAdapter.isAvailable()
+    );
+  }
+
+  hasNeuralAmharicBackend(): boolean {
+    return this.neuralAdapter.isAvailable();
   }
 
   getLastText(): string {
@@ -174,28 +445,80 @@ export class TextToSpeechService {
     this.lastUtterance = text;
     this.notify();
 
-    this.adapter.speak(
+    const lang = opts.lang || "en";
+    const rate = opts.rate ?? this.rate;
+    const volume = opts.volume ?? this.volume;
+    const interrupt = opts.interrupt ?? true;
+
+    const handleStart = () => {
+      this.speaking = true;
+      this.notify();
+      opts.onStart?.();
+    };
+
+    const handleEnd = () => {
+      this.speaking = false;
+      this.notify();
+      opts.onEnd?.();
+    };
+
+    const handleError = (reason?: string) => {
+      this.speaking = false;
+      this.notify();
+      opts.onError?.(reason);
+    };
+
+    if (interrupt) {
+      this.webAdapter.stop();
+      this.neuralAdapter.stop();
+    }
+
+    // Use neural backend TTS when confirmed online (or for Amharic when reachable),
+    // otherwise speak synchronously via Web Speech API so browser audio is immediate.
+    const useNeural = this.neuralAdapter.canAttempt();
+
+    if (useNeural) {
+      const resolvedVoice: NeuralVoiceId =
+        opts.voiceId ||
+        (lang === "am" ? this.amharicVoice : this.englishVoice);
+      void this.neuralAdapter.speak(
+        text,
+        {
+          lang,
+          rate,
+          volume,
+          voiceId: resolvedVoice,
+          interrupt,
+        },
+        handleStart,
+        handleEnd,
+        handleError,
+        () => {
+          // Graceful offline fallback to browser speechSynthesis
+          this.webAdapter.speak(
+            text,
+            { lang, rate, volume, interrupt },
+            handleStart,
+            handleEnd,
+            handleError
+          );
+        }
+      );
+      return;
+    }
+
+    this.webAdapter.speak(
       text,
-      {
-        lang: opts.lang || "en",
-        rate: opts.rate ?? this.rate,
-        volume: opts.volume ?? this.volume,
-        interrupt: opts.interrupt ?? true,
-      },
-      () => {
-        this.speaking = true;
-        this.notify();
-      },
-      () => {
-        this.speaking = false;
-        this.notify();
-        opts.onEnd?.();
-      }
+      { lang, rate, volume, interrupt },
+      handleStart,
+      handleEnd,
+      handleError
     );
   }
 
   stop() {
-    this.adapter.stop();
+    this.neuralAdapter.stop();
+    this.webAdapter.stop();
     this.speaking = false;
     this.notify();
   }

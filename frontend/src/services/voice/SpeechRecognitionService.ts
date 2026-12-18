@@ -2,6 +2,7 @@ import { AppLanguage } from "./LanguageService";
 
 export interface SpeechRecognitionResultEvent {
   transcript: string;
+  alternatives: string[];
   confidence: number;
   isFinal: boolean;
 }
@@ -38,10 +39,12 @@ export class SpeechRecognitionService {
    */
   getCapabilityNotice(lang: AppLanguage): string {
     if (!this.isSupported()) {
-      return "Speech recognition is unavailable in this browser. Keyboard and gesture controls remain fully active.";
+      return lang === "am"
+        ? "በዚህ አሳሽ ውስጥ የድምጽ ትዕዛዝ ማወቂያ አይገኝም። የቁልፍ ሰሌዳ እና የእጅ ምልክት መቆጣጠሪያዎች ሙሉ በሙሉ ይሰራሉ።"
+        : "Speech recognition is unavailable in this browser. Keyboard and gesture controls remain fully active.";
     }
     if (lang === "am") {
-      return "Amharic speech recognition uses browser locale am-ET when supported; if unrecognized, English commands or Alt+V / keyboard controls are always available.";
+      return "የአማርኛ ድምጽ ትዕዛዝ (am-ET) ንቁ ነው፤ ካልታወቀ የእንግሊዝኛ ትዕዛዝ፣ Alt+V ወይም የቁልፍ ሰሌዳ መቆጣጠሪያዎችን መጠቀም ይችላሉ።";
     }
     return "Speech recognition active for English (en-US).";
   }
@@ -76,8 +79,14 @@ export class SpeechRecognitionService {
     rec.onresult = (event: any) => {
       const latest = event.results[event.results.length - 1];
       if (!latest || !latest[0]) return;
+      const alts: string[] = [];
+      for (let i = 0; i < latest.length; i += 1) {
+        const text = String(latest[i]?.transcript || "").trim();
+        if (text) alts.push(text);
+      }
       callbacks.onResult({
-        transcript: String(latest[0].transcript || "").trim(),
+        transcript: alts[0] || "",
+        alternatives: alts,
         confidence: Number(latest[0].confidence ?? 0.8),
         isFinal: Boolean(latest.isFinal),
       });

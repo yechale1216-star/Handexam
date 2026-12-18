@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +21,10 @@ class Settings(BaseSettings):
     BOOTSTRAP_ADMIN_EMAIL: str = "admin@handexam.edu"
     BOOTSTRAP_ADMIN_PASSWORD: str = "Admin@12345"
     BOOTSTRAP_ADMIN_NAME: str = "System Administrator"
+
+    # Optional server-side Realtime AI provider (never exposed to frontend code)
+    OPENAI_API_KEY: Optional[str] = None
+    OPENAI_REALTIME_MODEL: str = "gpt-4o-realtime-preview"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

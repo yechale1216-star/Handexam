@@ -8,6 +8,9 @@ import {
   HandPositionInfo,
 } from "@/services/gesture/HandDetectionService";
 
+import { useSpeech } from "@/lib/speech/SpeechProvider";
+import { getUiText } from "@/lib/speech/translations";
+
 export type { GestureDetectionResult, HandPositionInfo };
 
 interface CameraGesturePanelProps {
@@ -35,6 +38,8 @@ export function CameraGesturePanel({
   onFrameResult,
   onCameraError,
 }: CameraGesturePanelProps) {
+  const { language } = useSpeech();
+  const t = getUiText(language);
   const { videoRef, canvasRef, cameraReady, errorMsg, lastResult } = useHandGestures({
     studentId,
     active,
@@ -59,10 +64,10 @@ export function CameraGesturePanel({
           )}
           <span className="font-bold">
             {cameraReady
-              ? "Gesture Camera Active (Privacy Mode: Frames Never Saved)"
+              ? t.camera.activePrivacy
               : active
-              ? "Starting Camera..."
-              : "Camera Paused"}
+              ? t.camera.starting
+              : t.camera.paused}
           </span>
         </div>
         {lastResult?.hand_detected && (
@@ -86,7 +91,7 @@ export function CameraGesturePanel({
             ref={videoRef}
             muted
             playsInline
-            aria-label="Live hand gesture camera feed"
+            aria-label={t.camera.feedAria}
             className="h-48 w-full -scale-x-100 object-cover"
           />
           <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
@@ -101,9 +106,13 @@ export function CameraGesturePanel({
         <span>
           {lastResult
             ? lastResult.hand_position && lastResult.hand_position.status !== "centered"
-              ? lastResult.hand_position.guidance_en
+              ? language === "am"
+                ? lastResult.hand_position.guidance_am
+                : lastResult.hand_position.guidance_en
+              : language === "am" && lastResult.message_am
+              ? lastResult.message_am
               : lastResult.message
-            : "Position one hand centered about 40 cm in front of the camera."}
+            : t.camera.defaultPrompt}
         </span>
       </div>
     </div>

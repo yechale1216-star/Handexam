@@ -12,6 +12,7 @@ import {
 } from "@/components/CameraGesturePanel";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { SPEECH_PHRASES } from "@/lib/speech/i18n";
+import { getUiText } from "@/lib/speech/translations";
 import { useExamAccessibility } from "@/hooks/useExamAccessibility";
 import { GestureCalibrationService } from "@/services/gesture/GestureCalibrationService";
 
@@ -33,6 +34,7 @@ export default function GestureCalibrationPage() {
   const { user } = useAuth();
   const { assistant, snapshot } = useExamAccessibility("calibration");
   const lang = snapshot.assistantLanguage;
+  const t = getUiText(lang);
 
   const [catalog, setCatalog] = useState<any[]>([]);
   const [actionToGesture, setActionToGesture] = useState<Record<string, string>>({
@@ -191,12 +193,9 @@ export default function GestureCalibrationPage() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-3xl font-extrabold text-yellow-300">
-                Personalized Audio Gesture Calibration
+                {t.calibration.title}
               </h1>
-              <p className="mt-1 text-slate-200">
-                Calibrate both answer-selection gestures and separate navigation gestures with
-                spoken webcam positioning guidance.
-              </p>
+              <p className="mt-1 text-slate-200">{t.calibration.subtitle}</p>
             </div>
             <button
               type="button"
@@ -208,7 +207,7 @@ export default function GestureCalibrationPage() {
               }}
               className="rounded-xl bg-yellow-400 px-6 py-4 text-base font-bold text-black hover:bg-yellow-300"
             >
-              {cameraActive ? "Pause Camera" : "Start Camera Calibration"}
+              {cameraActive ? t.calibration.pauseCam : t.calibration.startCam}
             </button>
           </div>
 
@@ -222,7 +221,11 @@ export default function GestureCalibrationPage() {
             <section className="rounded-2xl border-2 border-sky-400 bg-slate-900 p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xl font-bold text-sky-300">
-                  Step {activeStepIdx + 1} of {ACTIONS.length}: {currentAction.label}
+                  {t.calibration.stepHeading(
+                    activeStepIdx + 1,
+                    ACTIONS.length,
+                    lang === "am" ? currentAction.labelAm : currentAction.label
+                  )}
                 </h2>
                 <button
                   type="button"
@@ -230,7 +233,7 @@ export default function GestureCalibrationPage() {
                   className="flex items-center gap-1 rounded-lg border border-sky-400 px-3 py-2 text-sm font-bold text-sky-300"
                 >
                   <Volume2 className="h-4 w-4" aria-hidden="true" />
-                  <span>Repeat Instruction</span>
+                  <span>{t.calibration.repeatInstruction}</span>
                 </button>
               </div>
 
@@ -258,7 +261,7 @@ export default function GestureCalibrationPage() {
                   }}
                   className="rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold hover:bg-slate-800"
                 >
-                  Mark Step Verified &amp; Next
+                  {t.calibration.markNext}
                 </button>
                 <button
                   type="button"
@@ -269,19 +272,16 @@ export default function GestureCalibrationPage() {
                   className="flex items-center gap-1 rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold hover:bg-slate-800"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  <span>Restart Steps</span>
+                  <span>{t.calibration.restartSteps}</span>
                 </button>
               </div>
             </section>
 
             <section className="rounded-2xl border-2 border-yellow-400 bg-slate-900 p-6 space-y-4">
               <h2 className="text-xl font-bold text-yellow-300">
-                Answer &amp; Navigation Gesture Mapping
+                {t.calibration.mappingTitle}
               </h2>
-              <p className="text-sm text-slate-300">
-                Answer gestures and navigation gestures remain strictly separated to avoid
-                accidental triggers.
-              </p>
+              <p className="text-sm text-slate-300">{t.calibration.mappingDesc}</p>
 
               <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                 {ACTIONS.map((act, idx) => (
@@ -297,10 +297,12 @@ export default function GestureCalibrationPage() {
                       {verifiedActions[act.id] && (
                         <CheckCircle2 className="h-5 w-5 text-emerald-400" aria-label="Verified" />
                       )}
-                      <span className="font-bold text-sm">{act.label}</span>
+                      <span className="font-bold text-sm">
+                        {lang === "am" ? act.labelAm : act.label}
+                      </span>
                     </div>
                     <select
-                      aria-label={`Gesture for ${act.label}`}
+                      aria-label={lang === "am" ? act.labelAm : act.label}
                       value={actionToGesture[act.id]}
                       onChange={(e) =>
                         setActionToGesture({ ...actionToGesture, [act.id]: e.target.value })
@@ -319,7 +321,7 @@ export default function GestureCalibrationPage() {
 
               <div>
                 <label htmlFor="cal-thresh" className="block text-sm font-bold">
-                  Confidence Threshold ({Math.round(threshold * 100)}%)
+                  {t.calibration.thresholdLabel(Math.round(threshold * 100))}
                 </label>
                 <input
                   id="cal-thresh"
@@ -339,13 +341,13 @@ export default function GestureCalibrationPage() {
                   onClick={() => handleSaveProfile(true)}
                   className="rounded-xl bg-emerald-500 px-6 py-3 font-bold text-black hover:bg-emerald-400"
                 >
-                  Save Calibration Profile
+                  {t.calibration.saveBtn}
                 </button>
                 <Link
                   href="/student/exams"
                   className="rounded-xl border-2 border-white px-5 py-3 font-bold text-white hover:bg-white hover:text-black"
                 >
-                  Go to Examinations
+                  {t.calibration.goExams}
                 </Link>
               </div>
             </section>

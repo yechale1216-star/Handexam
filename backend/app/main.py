@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.security import hash_password
 from app.db.database import Base, SessionLocal, engine
 from app.models.models import School, SystemSetting, User
-from app.routers import admin, auth, cv, student, teacher
+from app.routers import admin, auth, cv, live, student, teacher, tts
 
 
 def bootstrap_initial_data():
@@ -73,6 +73,8 @@ app.include_router(admin.router)
 app.include_router(teacher.router)
 app.include_router(student.router)
 app.include_router(cv.router)
+app.include_router(tts.router)
+app.include_router(live.router)
 
 
 @app.get("/api/health")

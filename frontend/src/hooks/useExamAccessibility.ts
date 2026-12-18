@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import {
-  AssistantCommandHandler,
-  AssistantPageContext,
-} from "@/services/voice/CommandInterpreter";
+import { AssistantPageContext } from "@/services/voice/CommandInterpreter";
+import { AssistantCommandHandler } from "@/services/voice/VoiceAssistant";
 import { useVoiceAssistant } from "./useVoiceAssistant";
 
 export function useExamAccessibility(
   context: AssistantPageContext,
-  handler?: (cmd: any) => Promise<boolean> | boolean,
+  handler?: AssistantCommandHandler,
   opts?: { availableExamTitles?: string[] }
 ) {
   const { assistant, snapshot } = useVoiceAssistant();

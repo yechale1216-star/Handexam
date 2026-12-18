@@ -9,11 +9,13 @@ import { apiFetch, setToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useExamAccessibility } from "@/hooks/useExamAccessibility";
 import { BILINGUAL_PROMPTS } from "@/services/voice/LanguageService";
+import { getUiText } from "@/lib/speech/translations";
 
 export default function StudentRegisterPage() {
   const router = useRouter();
   const { refreshUser } = useAuth();
   const { assistant, snapshot } = useExamAccessibility("register");
+  const t = getUiText(snapshot.assistantLanguage);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -27,6 +29,10 @@ export default function StudentRegisterPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    setPreferredLanguage(snapshot.assistantLanguage);
+  }, [snapshot.assistantLanguage]);
+
+  useEffect(() => {
     assistant.speakPrompt(BILINGUAL_PROMPTS.registerGuide);
   }, [assistant]);
 
@@ -34,8 +40,7 @@ export default function StudentRegisterPage() {
     e.preventDefault();
     setError(null);
     if (!fullName.trim() || !email.trim() || password.length < 6) {
-      const msg =
-        "Please enter your full name, a valid email address, and a password of at least 6 characters.";
+      const msg = t.register.validationError;
       setError(msg);
       assistant.speak(msg, { earcon: "error" });
       return;
@@ -61,14 +66,12 @@ export default function StudentRegisterPage() {
       assistant.setAssistantLanguage(preferredLanguage);
       await refreshUser();
       assistant.speak(
-        preferredLanguage === "am"
-          ? `መለያዎ ተፈጥሯል ${res.user.full_name}። ወደ የተማሪ ዳሽቦርድ በመሄድ ላይ።`
-          : `Account created successfully for ${res.user.full_name}. Opening your student dashboard.`,
+        getUiText(preferredLanguage).register.createdSuccess(res.user.full_name),
         { lang: preferredLanguage, earcon: "confirm" }
       );
       router.push("/student");
     } catch (err: any) {
-      const msg = err?.message || "Registration failed.";
+      const msg = err?.message || t.register.failed;
       setError(msg);
       assistant.speak(msg, { earcon: "error" });
     } finally {
@@ -82,20 +85,17 @@ export default function StudentRegisterPage() {
       <main id="main-content" className="mx-auto max-w-lg px-4 py-10 sm:px-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-md">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-2xl font-extrabold">Create Student Account</h1>
+            <h1 className="text-2xl font-extrabold">{t.register.title}</h1>
             <button
               type="button"
               onClick={() => assistant.speakPrompt(BILINGUAL_PROMPTS.registerGuide)}
               className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold hover:bg-slate-100"
             >
               <Volume2 className="h-4 w-4" aria-hidden="true" />
-              <span>Audio Help</span>
+              <span>{t.common.audioHelp}</span>
             </button>
           </div>
-          <p className="mt-2 text-sm text-slate-600">
-            Select English or Amharic as your preferred voice assistant language. No visual
-            CAPTCHA is required.
-          </p>
+          <p className="mt-2 text-sm text-slate-600">{t.register.subtitle}</p>
 
           {error && (
             <div
@@ -110,7 +110,7 @@ export default function StudentRegisterPage() {
           <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
             <div>
               <label htmlFor="reg-lang" className="block text-sm font-bold text-slate-800">
-                Preferred Assistant Language / ቋንቋ
+                {t.register.langLabel}
               </label>
               <select
                 id="reg-lang"
@@ -129,7 +129,7 @@ export default function StudentRegisterPage() {
 
             <div>
               <label htmlFor="reg-name" className="block text-sm font-bold text-slate-800">
-                Full Name
+                {t.register.fullNameLabel}
               </label>
               <input
                 id="reg-name"
@@ -137,18 +137,18 @@ export default function StudentRegisterPage() {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 onFocus={() =>
-                  assistant.speak("Full name field. Type your full name.", {
+                  assistant.speak(t.register.fullNameFocus, {
                     interrupt: false,
                   })
                 }
                 className="mt-1 w-full rounded-lg border-2 border-slate-300 px-4 py-3 text-base"
-                placeholder="Abebe Kebede"
+                placeholder={t.register.fullNamePlaceholder}
               />
             </div>
 
             <div>
               <label htmlFor="reg-email" className="block text-sm font-bold text-slate-800">
-                Student Email ID
+                {t.register.emailLabel}
               </label>
               <input
                 id="reg-email"
@@ -157,7 +157,7 @@ export default function StudentRegisterPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 onFocus={() =>
-                  assistant.speak("Student email ID field.", { interrupt: false })
+                  assistant.speak(t.register.emailFocus, { interrupt: false })
                 }
                 className="mt-1 w-full rounded-lg border-2 border-slate-300 px-4 py-3 text-base"
                 placeholder="student@school.edu"
@@ -167,7 +167,7 @@ export default function StudentRegisterPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="reg-class" className="block text-sm font-bold text-slate-800">
-                  Class Group (Optional)
+                  {t.register.classGroupLabel}
                 </label>
                 <input
                   id="reg-class"
@@ -179,7 +179,7 @@ export default function StudentRegisterPage() {
               </div>
               <div>
                 <label htmlFor="reg-school" className="block text-sm font-bold text-slate-800">
-                  School Code (Optional)
+                  {t.register.schoolCodeLabel}
                 </label>
                 <input
                   id="reg-school"
@@ -193,7 +193,7 @@ export default function StudentRegisterPage() {
 
             <div>
               <label htmlFor="reg-pass" className="block text-sm font-bold text-slate-800">
-                Password (min 6 characters)
+                {t.register.passwordLabel}
               </label>
               <input
                 id="reg-pass"
@@ -203,10 +203,7 @@ export default function StudentRegisterPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 onFocus={() =>
-                  assistant.speak(
-                    "Password field. Type at least 6 characters. Passwords are never read aloud.",
-                    { interrupt: false }
-                  )
+                  assistant.speak(t.register.passwordFocus, { interrupt: false })
                 }
                 className="mt-1 w-full rounded-lg border-2 border-slate-300 px-4 py-3 text-base"
               />
@@ -217,14 +214,14 @@ export default function StudentRegisterPage() {
               disabled={submitting}
               className="w-full rounded-xl bg-blue-700 px-6 py-4 text-base font-bold text-white hover:bg-blue-800 disabled:opacity-60"
             >
-              {submitting ? "Creating Account..." : "Create Student Account"}
+              {submitting ? t.register.submitting : t.register.submit}
             </button>
           </form>
 
           <p className="mt-6 text-center text-sm text-slate-600">
-            Already registered?{" "}
+            {t.register.alreadyRegistered}{" "}
             <Link href="/login" className="font-bold text-blue-700 underline">
-              Sign In
+              {t.common.signIn}
             </Link>
           </p>
         </div>

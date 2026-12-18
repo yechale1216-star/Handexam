@@ -1,7 +1,7 @@
 import { ExamState } from "./ExamStateManager";
 import { ExamQuestionItem } from "./QuestionReader";
 
-export type AllowedAnswerMethod = "gesture" | "keyboard" | "button";
+export type AllowedAnswerMethod = "gesture" | "keyboard" | "voice" | "button";
 
 export interface ValidationResult {
   valid: boolean;
@@ -18,10 +18,10 @@ export class AnswerValidationService {
     if (examState === "EXAM_SUBMITTED") {
       return { valid: false, reason: "Examination is already submitted and locked." };
     }
-    if (method === "voice") {
+    if (!["gesture", "keyboard", "voice", "button"].includes(method)) {
       return {
         valid: false,
-        reason: "Voice commands cannot select or confirm examination answers.",
+        reason: "Unsupported answer input method.",
       };
     }
     if (!question || question.question_type !== "mcq") {
@@ -46,10 +46,10 @@ export class AnswerValidationService {
     if (examState === "EXAM_SUBMITTED") {
       return { valid: false, reason: "Examination is already submitted." };
     }
-    if (method === "voice") {
+    if (!["gesture", "keyboard", "voice", "button"].includes(method)) {
       return {
         valid: false,
-        reason: "Voice commands cannot confirm or submit examination answers.",
+        reason: "Unsupported answer confirmation method.",
       };
     }
     if (!question) {

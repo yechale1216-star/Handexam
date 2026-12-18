@@ -59,3 +59,8 @@ export function getCVWebSocketUrl(): string {
   const base = API_BASE_URL.replace(/^http/, "ws");
   return `${base}/api/cv/ws`;
 }
+
+export function getLiveWebSocketUrl(): string {
+  const base = API_BASE_URL.replace(/^http/, "ws");
+  return `${base}/api/live/ws`;
+}

@@ -11,6 +11,11 @@ import React, {
 import { EarconKind } from "./earcons";
 import { LangCode } from "./i18n";
 import {
+  AmharicNeuralVoiceId,
+  EnglishNeuralVoiceId,
+  NeuralVoiceId,
+} from "@/services/voice/TextToSpeechService";
+import {
   AssistantStateSnapshot,
   sharedVoiceAssistant,
 } from "@/services/voice/VoiceAssistant";
@@ -32,12 +37,21 @@ interface SpeechContextValue {
   setVolume: (vol: number) => void;
   earconsEnabled: boolean;
   setEarconsEnabled: (v: boolean) => void;
+  amharicVoice: AmharicNeuralVoiceId;
+  setAmharicVoice: (v: AmharicNeuralVoiceId) => void;
+  englishVoice: EnglishNeuralVoiceId;
+  setEnglishVoice: (v: EnglishNeuralVoiceId) => void;
   isSpeaking: boolean;
   lastSpoken: string;
   availableVoices: SpeechSynthesisVoice[];
   speak: (
     text: string,
-    opts?: { lang?: LangCode; interrupt?: boolean; earcon?: EarconKind }
+    opts?: {
+      lang?: LangCode;
+      interrupt?: boolean;
+      earcon?: EarconKind;
+      voiceId?: NeuralVoiceId;
+    }
   ) => void;
   stopSpeaking: () => void;
   repeatLast: () => void;
@@ -51,11 +65,28 @@ export function SpeechProvider({ children }: { children: React.ReactNode }) {
     sharedVoiceAssistant.getSnapshot()
   );
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [amharicVoice, setAmharicVoiceState] = useState<AmharicNeuralVoiceId>(() =>
+    sharedVoiceAssistant.tts.getAmharicVoice()
+  );
+  const [englishVoice, setEnglishVoiceState] = useState<EnglishNeuralVoiceId>(() =>
+    sharedVoiceAssistant.tts.getEnglishVoice()
+  );
 
   useEffect(() => {
     const unsub = sharedVoiceAssistant.subscribe(setSnap);
-    setAvailableVoices(sharedVoiceAssistant.tts.getAvailableVoices());
-    return unsub;
+    const updateVoices = () => {
+      setAvailableVoices(sharedVoiceAssistant.tts.getAvailableVoices());
+    };
+    updateVoices();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.addEventListener("voiceschanged", updateVoices);
+    }
+    return () => {
+      unsub();
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.removeEventListener("voiceschanged", updateVoices);
+      }
+    };
   }, []);
 
   const setLanguage = useCallback((lang: LangCode) => {
@@ -74,10 +105,25 @@ export function SpeechProvider({ children }: { children: React.ReactNode }) {
     sharedVoiceAssistant.setEarconsEnabled(v);
   }, []);
 
+  const setAmharicVoice = useCallback((v: AmharicNeuralVoiceId) => {
+    sharedVoiceAssistant.tts.setAmharicVoice(v);
+    setAmharicVoiceState(v);
+  }, []);
+
+  const setEnglishVoice = useCallback((v: EnglishNeuralVoiceId) => {
+    sharedVoiceAssistant.tts.setEnglishVoice(v);
+    setEnglishVoiceState(v);
+  }, []);
+
   const speak = useCallback(
     (
       text: string,
-      opts?: { lang?: LangCode; interrupt?: boolean; earcon?: EarconKind }
+      opts?: {
+        lang?: LangCode;
+        interrupt?: boolean;
+        earcon?: EarconKind;
+        voiceId?: NeuralVoiceId;
+      }
     ) => {
       sharedVoiceAssistant.speak(text, opts);
     },
@@ -106,6 +152,10 @@ export function SpeechProvider({ children }: { children: React.ReactNode }) {
       setVolume,
       earconsEnabled: snap.earconsEnabled,
       setEarconsEnabled,
+      amharicVoice,
+      setAmharicVoice,
+      englishVoice,
+      setEnglishVoice,
       isSpeaking: snap.isSpeaking,
       lastSpoken: snap.lastSpoken,
       availableVoices,
@@ -115,10 +165,14 @@ export function SpeechProvider({ children }: { children: React.ReactNode }) {
       cue,
     }),
     [
+      amharicVoice,
       availableVoices,
       cue,
+      englishVoice,
       repeatLast,
+      setAmharicVoice,
       setEarconsEnabled,
+      setEnglishVoice,
       setLanguage,
       setRate,
       setVolume,

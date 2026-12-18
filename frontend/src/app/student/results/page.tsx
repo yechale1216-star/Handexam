@@ -6,9 +6,11 @@ import { RoleGuard } from "@/components/RoleGuard";
 import { Navbar } from "@/components/Navbar";
 import { useExamAccessibility } from "@/hooks/useExamAccessibility";
 import { apiFetch } from "@/lib/api";
+import { getUiText } from "@/lib/speech/translations";
 
 export default function StudentResultsPage() {
-  const { assistant } = useExamAccessibility("results");
+  const { assistant, snapshot } = useExamAccessibility("results");
+  const t = getUiText(snapshot.assistantLanguage);
   const [results, setResults] = useState<any[]>([]);
   const [detail, setDetail] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -24,19 +26,22 @@ export default function StudentResultsPage() {
     try {
       const res = await apiFetch<any>(`/api/student/results/${attemptId}`);
       setDetail(res);
-      const summary = `Results for ${res.exam_title}. You scored ${res.total_score} out of ${res.max_score}, which is ${res.percentage} percent.`;
+      const summary = t.results.spokenSummary(
+        res.exam_title,
+        res.total_score,
+        res.max_score,
+        res.percentage
+      );
       const qs = res.questions
-        .map(
-          (q: any) =>
-            `Question ${q.order_index}: ${
-              q.question_type === "mcq"
-                ? `You selected ${q.selected_option || "nothing"}. ${
-                    q.is_correct ? "Correct." : `Incorrect. Correct answer is ${q.correct_option}.`
-                  }`
-                : `Awarded ${q.points_awarded} of ${q.max_points} points. ${
-                    q.teacher_feedback ? `Teacher feedback: ${q.teacher_feedback}.` : ""
-                  }`
-            }`
+        .map((q: any) =>
+          q.question_type === "mcq"
+            ? t.results.spokenMcq(q.order_index, q.selected_option, q.is_correct, q.correct_option)
+            : t.results.spokenWritten(
+                q.order_index,
+                q.points_awarded,
+                q.max_points,
+                q.teacher_feedback
+              )
         )
         .join(" ");
       assistant.speak(`${summary} ${qs}`);
@@ -51,9 +56,7 @@ export default function StudentResultsPage() {
       <div className="min-h-screen bg-slate-950 text-white">
         <Navbar dark />
         <main id="main-content" className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-6">
-          <h1 className="text-3xl font-extrabold text-yellow-300">
-            Examination History &amp; Results
-          </h1>
+          <h1 className="text-3xl font-extrabold text-yellow-300">{t.results.title}</h1>
 
           {err && (
             <div role="alert" className="rounded-xl border-2 border-amber-400 bg-amber-950 p-4 font-bold text-amber-200">
@@ -64,7 +67,7 @@ export default function StudentResultsPage() {
           <div className="space-y-4">
             {results.length === 0 ? (
               <div className="rounded-2xl border-2 border-slate-700 bg-slate-900 p-8 text-center text-slate-300">
-                You have not submitted any examinations yet.
+                {t.results.empty}
               </div>
             ) : (
               results.map((r) => (
@@ -75,13 +78,14 @@ export default function StudentResultsPage() {
                   <div>
                     <h2 className="text-xl font-bold">{r.exam_title}</h2>
                     <p className="mt-1 text-sm text-slate-300">
-                      Receipt: <span className="font-mono text-yellow-300">{r.receipt_code}</span> |
-                      Submitted: {new Date(r.submitted_at).toLocaleString()}
+                      {t.results.receipt}{" "}
+                      <span className="font-mono text-yellow-300">{r.receipt_code}</span> |{" "}
+                      {t.results.submitted} {new Date(r.submitted_at).toLocaleString()}
                     </p>
                     <p className="mt-2 text-lg font-bold text-emerald-300">
                       {r.results_published
-                        ? `Score: ${r.total_score} / ${r.max_score} (${r.percentage}%)`
-                        : "Submitted — Awaiting teacher publication"}
+                        ? t.results.score(r.total_score, r.max_score, r.percentage)
+                        : t.results.awaiting}
                     </p>
                   </div>
                   {r.results_published && (
@@ -91,7 +95,7 @@ export default function StudentResultsPage() {
                       className="flex items-center gap-2 rounded-xl bg-yellow-400 px-5 py-3 font-bold text-black hover:bg-yellow-300"
                     >
                       <Volume2 className="h-5 w-5" aria-hidden="true" />
-                      <span>Listen to Full Result</span>
+                      <span>{t.results.listenFull}</span>
                     </button>
                   )}
                 </article>
@@ -112,21 +116,24 @@ export default function StudentResultsPage() {
                     </p>
                     {q.question_type === "mcq" ? (
                       <p className="mt-1 text-sm">
-                        Your Answer: <strong>{q.selected_option || "None"}</strong> | Correct:{" "}
+                        {t.results.yourAnswer}{" "}
+                        <strong>{q.selected_option || t.results.none}</strong> | {t.results.correct}{" "}
                         <strong>{q.correct_option}</strong> |{" "}
                         <span className={q.is_correct ? "text-emerald-400" : "text-red-400"}>
-                          {q.points_awarded} / {q.max_points} pts
+                          {q.points_awarded} / {q.max_points} {t.results.ptsUnit}
                         </span>
                       </p>
                     ) : (
                       <div className="mt-1 text-sm">
-                        <p>Your Response: {q.written_response || "None"}</p>
+                        <p>
+                          {t.results.yourResponse} {q.written_response || t.results.none}
+                        </p>
                         <p className="text-emerald-300">
-                          Points: {q.points_awarded} / {q.max_points}
+                          {t.results.points} {q.points_awarded} / {q.max_points}
                         </p>
                         {q.teacher_feedback && (
                           <p className="mt-1 text-yellow-300">
-                            Teacher Feedback: {q.teacher_feedback}
+                            {t.results.teacherFeedback} {q.teacher_feedback}
                           </p>
                         )}
                       </div>

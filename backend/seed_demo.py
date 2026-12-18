@@ -99,6 +99,54 @@ def run_seed():
                 ]
             )
             db.add(ExamAssignment(exam_id=exam.id, class_group="Grade 10-A"))
+
+        am_exam = db.query(Exam).filter(Exam.title == "የአጠቃላይ ሳይንስ ልምምድ ፈተና").first()
+        if not am_exam:
+            am_exam = Exam(
+                title="የአጠቃላይ ሳይንስ ልምምድ ፈተና",
+                description="በአማርኛ ቋንቋ የእጅ ምልክትና የድምጽ መቆጣጠሪያ ልምምድ ፈተና።",
+                instructions="እያንዳንዱን ጥያቄ በጥንቃቄ ያዳምጡ። ምርጫ ሀ-መ ለመምረጥ 1 እስከ 4 ጣቶችን ያሳዩ፣ ለማረጋገጥ ክፍት መዳፍ፣ ለመሰረዝ የተጨበጠ ቡጢ ይጠቀሙ።",
+                language="am",
+                teacher_id=teacher.id,
+                school_id=school.id if school else None,
+                duration_minutes=20,
+                status="published",
+            )
+            db.add(am_exam)
+            db.flush()
+            db.add_all(
+                [
+                    Question(
+                        exam_id=am_exam.id,
+                        order_index=1,
+                        question_type="mcq",
+                        prompt_text="ተክሎች በፎቶሲንተሲስ ሂደት ከአየር የሚወስዱት ዋና ጋዝ የቱ ነው?",
+                        options_json=[
+                            {"key": "A", "text": "ካርቦን ዳይኦክሳይድ"},
+                            {"key": "B", "text": "ናይትሮጅን"},
+                            {"key": "C", "text": "አርጎን"},
+                            {"key": "D", "text": "ሂሊየም"},
+                        ],
+                        correct_option="A",
+                        points=2.0,
+                    ),
+                    Question(
+                        exam_id=am_exam.id,
+                        order_index=2,
+                        question_type="mcq",
+                        prompt_text="ንጹህ ውሃ በመደበኛ የባህር ጠለል ግፊት የሚፈላበት የሙቀት መጠን ስንት ነው?",
+                        options_json=[
+                            {"key": "A", "text": "50 ዲግሪ ሴልሺየስ"},
+                            {"key": "B", "text": "100 ዲግሪ ሴልሺየስ"},
+                            {"key": "C", "text": "150 ዲግሪ ሴልሺየስ"},
+                            {"key": "D", "text": "0 ዲግሪ ሴልሺየስ"},
+                        ],
+                        correct_option="B",
+                        points=2.0,
+                    ),
+                ]
+            )
+            db.add(ExamAssignment(exam_id=am_exam.id, class_group="Grade 10-A"))
         db.commit()
         print("Seeded initial accounts and practice exam successfully.")
     finally:

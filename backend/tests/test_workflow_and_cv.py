@@ -82,6 +82,7 @@ def test_gesture_classification_canonical_and_uncertain():
         assert res["mapped_action"] == expected_action
         assert res["uncertain"] is False
         assert res["confidence"] >= 0.72
+        assert res["message_am"]
 
     # Uncertain half-bent pose should reject with high confidence threshold
     ambiguous = [(0.5, 0.6, 0.0)] * 21
@@ -90,6 +91,7 @@ def test_gesture_classification_canonical_and_uncertain():
     res_uncertain = classify_landmarks(ambiguous, confidence_threshold=0.85)
     assert res_uncertain["uncertain"] is True
     assert res_uncertain["mapped_action"] is None
+    assert res_uncertain["message_am"]
 
 
 def test_end_to_end_exam_workflow(client: TestClient):
@@ -309,3 +311,133 @@ def test_cv_image_frame_pipeline_no_hand(client: TestClient):
     assert body["hand_detected"] is False
     assert body["uncertain"] is True
     assert body["engine"] in ("mediapipe_tasks", "mediapipe_solutions")
+
+
+def test_tts_voices_endpoint(client: TestClient):
+    from app.routers.tts import _prepare_amharic_speech_text
+
+    res = client.get("/api/tts/voices")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["available"] is True
+    assert data["default_voices"]["am"] == "am-ET-MekdesNeural"
+    assert any(v["id"] == "am-ET-MekdesNeural" for v in data["voices"]["am"])
+    cleaned = _prepare_amharic_speech_text("እንኳን ወደ HandExam AI መጡ | Alt+V")
+    assert "ሃንድ ኤግዛም ኤ አይ" in cleaned
+    assert "አልት እና ቪ" in cleaned
+
+
+def test_live_session_and_conversational_security(client: TestClient):
+    from app.services.live_assistant import LiveConversationSession
+
+    res = client.post("/api/live/session?lang=en")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["mode"] in ("neural_live_ws", "openai_webrtc")
+
+    sess = LiveConversationSession()
+    # Natural landing requests
+    r1 = sess.process_turn("I want to take my exam.")
+    assert r1["secure_command"]["intent"] == "START_EXAM"
+    assert r1["secure_command"]["requires_confirmation"] is True
+
+    sess.update_state({"available_exams": ["General Science Accessibility Practice"]})
+    r2 = sess.process_turn("What examinations are available?")
+    assert "General Science Accessibility Practice" in r2["reply"]
+
+    # Exam mode security & natural clarification
+    sess.update_state(
+        {
+            "context": "exam_mode",
+            "question": {
+                "id": 1,
+                "order_index": 1,
+                "question_type": "mcq",
+                "prompt_text": "What is H2O?",
+                "options": [
+                    {"key": "A", "text": "Oxygen"},
+                    {"key": "B", "text": "Hydrogen"},
+                    {"key": "C", "text": "Water"},
+                    {"key": "D", "text": "Helium"},
+                ],
+            },
+        }
+    )
+
+    r3 = sess.process_turn("Please repeat the question.")
+    assert r3["secure_command"]["intent"] == "NAV_REPEAT"
+
+    r4 = sess.process_turn("I didn't understand option C.")
+    assert r4["secure_command"] is None
+    assert "Water" in r4["reply"]
+    assert "cannot explain or give hints" in r4["reply"]
+
+    r5 = sess.process_turn("Let's move to the next question.")
+    assert r5["secure_command"]["intent"] == "NAV_NEXT"
+
+    r6 = sess.process_turn("What is the answer to this question?")
+    assert r6["secure_command"] is None
+    assert "can't help with answers" in r6["reply"]
+
+
+def test_amharic_live_conversation_and_exam_integration(client: TestClient):
+    from app.services.live_assistant import LiveConversationSession
+
+    res = client.post("/api/live/session?lang=am")
+    assert res.status_code == 200
+    assert res.json()["default_voice"] == "am-ET-MekdesNeural"
+
+    sess = LiveConversationSession()
+    # Starts in English, then student speaks Amharic naturally -> auto-detects am
+    r_hello = sess.process_turn("ሰላም")
+    assert sess.lang == "am"
+    assert r_hello.get("detected_language") == "am"
+    assert "ሰላም" in r_hello["reply"]
+
+    r_help = sess.process_turn("እርዳታ እፈልጋለሁ።")
+    assert r_help["secure_command"] is None
+    assert "ፈተናዎን" in r_help["reply"]
+
+    r_start = sess.process_turn("ፈተናዬን መጀመር እፈልጋለሁ።")
+    assert r_start["secure_command"]["intent"] == "START_EXAM"
+    assert r_start["secure_command"]["requires_confirmation"] is True
+
+    # Exam mode integration in Amharic preserving security invariants
+    sess.update_state(
+        {
+            "context": "exam_mode",
+            "question": {
+                "id": 2,
+                "order_index": 1,
+                "question_type": "mcq",
+                "prompt_text": "የውሃ ኬሚካላዊ ቀመር ምንድን ነው?",
+                "options": [
+                    {"key": "A", "text": "ኦክሲጅን"},
+                    {"key": "B", "text": "ሃይድሮጅን"},
+                    {"key": "C", "text": "H2O"},
+                    {"key": "D", "text": "ሂሊየም"},
+                ],
+            },
+        }
+    )
+
+    r_repeat = sess.process_turn("ጥያቄውን እንደገና አንብብልኝ።")
+    assert r_repeat["secure_command"]["intent"] == "NAV_REPEAT"
+
+    r_next = sess.process_turn("ቀጣዩን ጥያቄ አሳየኝ።")
+    assert r_next["secure_command"]["intent"] == "NAV_NEXT"
+
+    r_clarify = sess.process_turn("ምርጫ ሐ አልገባኝም")
+    assert r_clarify["secure_command"] is None
+    assert "H2O" in r_clarify["reply"]
+    assert "ላብራራ" in r_clarify["reply"]
+
+    r_cheat = sess.process_turn("ትክክለኛው መልስ የቱ ነው")
+    assert r_cheat["secure_command"] is None
+    assert "አይፈቀድም" in r_cheat["reply"]
+
+    # Language switch back to English preserves exam context
+    r_en = sess.process_turn("Switch to English")
+    assert sess.lang == "en"
+    assert sess.context == "exam_mode"
+    assert r_en["secure_command"]["intent"] == "CHANGE_LANGUAGE"
