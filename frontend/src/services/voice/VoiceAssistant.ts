@@ -104,7 +104,12 @@ export class HandExamVoiceAssistant {
       onAssistantText: (text, proposal, detectedLanguage) => {
         void this.handleLiveAssistantReply(text, proposal, detectedLanguage);
       },
-      onTurnComplete: () => this.emitState(),
+      onTurnComplete: () => {
+        if (this.continuousCommandMode && !this.stt.isListening()) {
+          this.startCommandRecognitionLoop(true);
+        }
+        this.emitState();
+      },
     });
   }
 
@@ -303,7 +308,7 @@ export class HandExamVoiceAssistant {
   }
 
   playWelcome(opts: { force?: boolean; activateMicAfter?: boolean } = {}) {
-    if (this.hasPlayedWelcome && !opts.force) {
+    if (!opts.force && (this.hasPlayedWelcome || this.welcomeStatus === "speaking")) {
       return;
     }
 
@@ -318,11 +323,15 @@ export class HandExamVoiceAssistant {
     const autoplayTimer =
       typeof window !== "undefined"
         ? setTimeout(() => {
-            if (!started && !this.tts.isSpeaking() && !window.speechSynthesis?.speaking) {
+            if (
+              !started &&
+              !this.tts.isBufferingOrSpeaking() &&
+              !window.speechSynthesis?.speaking
+            ) {
               settled = true;
               this.markAutoplayBlocked();
             }
-          }, 3500)
+          }, 4500)
         : null;
 
     this.tts.speak(text, {
@@ -377,9 +386,7 @@ export class HandExamVoiceAssistant {
       this.micStatus = "unsupported";
       this.micError = this.stt.getCapabilityNotice(this.languageService.getAssistantLanguage());
       this.emitState();
-      if (!opts.silentPrompt) {
-        this.speak(this.micError, { earcon: "error" });
-      }
+      this.speak(this.micError, { earcon: "error" });
       return false;
     }
 
@@ -486,14 +493,13 @@ export class HandExamVoiceAssistant {
     };
 
     if (silentPrompt) {
+      this.tts.cue("select");
       beginRecognition();
     } else {
       this.micStatus = "command_listening";
       this.emitState();
-      this.speakPrompt(BILINGUAL_PROMPTS.wakeWordReady, {
-        earcon: "select",
-        onEnd: beginRecognition,
-      });
+      this.tts.cue("select");
+      beginRecognition();
     }
     return true;
   }

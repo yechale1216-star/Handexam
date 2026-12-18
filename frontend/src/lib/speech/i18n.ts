@@ -21,70 +21,70 @@ export const SPEECH_PHRASES: Record<LangCode, {
 }> = {
   en: {
     examStarted: (title, count, minutes) =>
-      `Examination ${title} started. There are ${count} questions. You have ${minutes} minutes remaining. Press R anytime to repeat the current question, or T to hear remaining time.`,
+      `Alright, your ${title} examination is ready. There are ${count} questions, and you have ${minutes} minutes. You can ask me to repeat a question or check your remaining time whenever you like.`,
     questionRead: (num, total, prompt) =>
       `Question ${num} of ${total}. ${prompt}`,
     optionRead: (key, text) => `Option ${key}: ${text}.`,
     writtenPromptHint:
-      "This is a written response question. Type your answer in the text area or use voice dictation, then confirm your response.",
+      "This is a written question. Go ahead and type or dictate your response, then let me know when you'd like to confirm it.",
     selectedPending: (key, text) =>
-      `Option ${key} selected${text ? `, ${text}` : ""}. Would you like to confirm this answer? Say Confirm answer or Yes to save, or Cancel to choose another option.`,
-    confirmedSaved: (key) => `Answer confirmed and saved: Option ${key}.`,
-    cancelledSelection: "Selection cancelled. Please choose another option.",
+      `I've selected Option ${key}${text ? `, ${text}` : ""}. Would you like me to confirm this answer? Just say Confirm or Yes, or say Cancel to pick a different option.`,
+    confirmedSaved: (key) => `Got it, Option ${key} is confirmed and saved.`,
+    cancelledSelection: "No problem, I cleared that selection. Which option would you like instead?",
     uncertainGesture:
-      "Uncertain gesture detected. Please hold your hand clearly in front of the camera and repeat.",
+      "I couldn't quite make out that hand gesture. Hold your hand steady in front of the camera and try again.",
     noHandDetected:
-      "No hand detected in camera view. Center your hand or use keyboard keys A through D.",
+      "I don't see a hand in the camera view right now. Center your hand, or use keys A through D.",
     currentSelection: (key) =>
       key
-        ? `Your currently confirmed answer for this question is Option ${key}.`
-        : "You have not confirmed an answer for this question yet.",
+        ? `Right now, your confirmed answer for this question is Option ${key}.`
+        : "You haven't confirmed an answer for this question yet.",
     remainingTime: (minutes, seconds) =>
-      `Remaining time: ${minutes} minutes and ${seconds} seconds.`,
+      `You have ${minutes} minutes and ${seconds} seconds remaining.`,
     submittedOk: (receipt, answered, total) =>
-      `Examination submitted successfully. You answered ${answered} of ${total} questions. Your receipt code is ${receipt}.`,
-    errorPrefix: (msg) => `Notice: ${msg}`,
+      `Your examination is submitted! You answered ${answered} out of ${total} questions. Your receipt code is ${receipt}.`,
+    errorPrefix: (msg) => `Heads up: ${msg}`,
     audioTestSample:
-      "Hello. HandExam AI audio test is active in English. Adjust speech speed and volume until comfortable.",
+      "Hi there! HandExam AI is speaking with a natural conversational English voice. Feel free to adjust the speed and volume until it feels comfortable for you.",
     welcomeStudent: (name) =>
-      `Welcome ${name} to HandExam AI Student Portal. Use Tab to navigate, or open Available Examinations.`,
+      `Welcome back, ${name}! Say what you'd like to do, or open Available Examinations whenever you're ready.`,
     calibrationStart:
-      "Gesture calibration started. Follow each spoken instruction and hold your hand steadily in front of the camera.",
+      "Let's calibrate your hand gestures. Follow each prompt and hold your hand steadily in front of the camera.",
     calibrationSuccess: (label) =>
-      `Calibration verified for ${label}. Moving to the next step.`,
+      `Great, ${label} is verified! Let's move to the next gesture.`,
   },
   am: {
     examStarted: (title, count, minutes) =>
-      `የ${title} ፈተና ተጀምሯል። ጠቅላላ ${count} ጥያቄዎች አሉ። ${minutes} ደቂቃ ይቀርዎታል። ጥያቄውን ለመድገም R ይጫኑ፣ የቀረውን ሰዓት ለመስማት T ይጫኑ።`,
+      `እሺ፣ የ${title} ፈተና ተጀምሯል። ጠቅላላ ${count} ጥያቄዎች አሉ፣ እና ${minutes} ደቂቃ ጊዜ አለዎት። በማንኛውም ጊዜ ጥያቄውን እንድደግምልዎ ወይም የቀረውን ሰዓት እንድነግርዎ መጠየቅ ይችላሉ።`,
     questionRead: (num, total, prompt) =>
       `ጥያቄ ${num} ከ${total}። ${prompt}`,
     optionRead: (key, text) => `ምርጫ ${key}፡ ${text}።`,
     writtenPromptHint:
-      "ይህ የጽሑፍ መልስ ጥያቄ ነው። መልስዎን በጽሑፍ ሳጥን ውስጥ ይጻፉ ወይም በድምጽ ያስገቡ፣ ከዚያ ያረጋግጡ።",
+      "ይህ የጽሑፍ መልስ ጥያቄ ነው። መልስዎን በጽሑፍ ሳጥን ውስጥ ይጻፉ ወይም በድምጽ ያስገቡና ያረጋግጡ።",
     selectedPending: (key, text) =>
-      `ምርጫ ${key}${text ? `፣ ${text}` : ""} ተመርጧል። ይህን መልስ ማረጋገጥ ይፈልጋሉ? ለማረጋገጥ አረጋግጥ ወይም አዎ ይበሉ፣ ወይም ለመሰረዝ ሰርዝ ይበሉ።`,
-    confirmedSaved: (key) => `መልስዎ ተረጋግጦ ተቀምጧል፡ ምርጫ ${key}።`,
-    cancelledSelection: "ምርጫው ተሰርዟል። እባክዎ ሌላ ምርጫ ይምረጡ።",
+      `ምርጫ ${key}${text ? `፣ ${text}፣` : ""} ተመርጧል። ይህን መልስ ላረጋግጥልዎ? ለማረጋገጥ አረጋግጥ ወይም አዎ ይበሉ፣ ለመቀየር ደግሞ ሰርዝ ይበሉ።`,
+    confirmedSaved: (key) => `እሺ፣ ምርጫ ${key} ተረጋግጦ ተቀምጧል።`,
+    cancelledSelection: "ችግር የለም፣ ምርጫውን ሰርዤዋለሁ። ሌላ ምርጫ መምረጥ ይችላሉ።",
     uncertainGesture:
-      "የእጅ ምልክቱ ግልጽ አይደለም። እባክዎ እጅዎን በግልጽ በካሜራው ፊት ይያዙና ይድገሙ።",
+      "የእጅ ምልክቱን በግልጽ ማየት አልቻልኩም። እባክዎ እጅዎን በካሜራው ፊት በረጋ ሁኔታ ይያዙና ይድገሙ።",
     noHandDetected:
-      "በካሜራው ውስጥ እጅ አልታየም። እጅዎን ያስተካክሉ ወይም የቁልፍ ሰሌዳ A እስከ D ይጠቀሙ።",
+      "በካሜራው ውስጥ እጅ አልታየም። እጅዎን መሃል ላይ ያድርጉ ወይም የቁልፍ ሰሌዳ ቁልፎችን ይጠቀሙ።",
     currentSelection: (key) =>
       key
-        ? `ለዚህ ጥያቄ የተረጋገጠው መልስዎ ምርጫ ${key} ነው።`
+        ? `ለዚህ ጥያቄ አሁን የተረጋገጠው መልስዎ ምርጫ ${key} ነው።`
         : "ለዚህ ጥያቄ እስካሁን የተረጋገጠ መልስ የለም።",
     remainingTime: (minutes, seconds) =>
-      `የቀረው ሰዓት፡ ${minutes} ደቂቃ ከ${seconds} ሰከንድ።`,
+      `የቀረዎት ሰዓት ${minutes} ደቂቃ ከ${seconds} ሰከንድ ነው።`,
     submittedOk: (receipt, answered, total) =>
-      `ፈተናዎ በተሳካ ሁኔታ ተልኳል። ከ${total} ጥያቄዎች ${answered} መልሰዋል። የማረጋገጫ ኮድዎ ${receipt} ነው።`,
+      `ፈተናዎ በተሳካ ሁኔታ ተልኳል! ከ${total} ጥያቄዎች ${answered}ቱን መልሰዋል። የማረጋገጫ ኮድዎ ${receipt} ነው።`,
     errorPrefix: (msg) => `ማሳሰቢያ፡ ${msg}`,
     audioTestSample:
-      "ሰላም። የሃንድ ኤግዛም AI የአማርኛ ድምጽ ሙከራ እየሰራ ነው። የንግግር ፍጥነትና ድምጽ መጠን እንደሚመችዎ ያስተካክሉ።",
+      "ሰላም! ይህ የሃንድ ኤግዛም የተፈጥሮ የአማርኛ ድምጽ ነው። እስኪመችዎ ድረስ የንግግሩን ፍጥነትና የድምጽ መጠን ማስተካከል ይችላሉ።",
     welcomeStudent: (name) =>
-      `እንኳን ደህና መጡ ${name} ወደ ሃንድ ኤግዛም AI የተማሪ ፖርታል።`,
+      `እንኳን ደህና መጡ ${name}! ምን ማድረግ እንደሚፈልጉ በነፃነት ይናገሩ ወይም ያሉ ፈተናዎችን ይክፈቱ።`,
     calibrationStart:
-      "የእጅ ምልክት ማስተካከያ ተጀምሯል። እያንዳንዱን የድምጽ መመሪያ ይከተሉ።",
+      "የእጅ ምልክት ማስተካከያውን እንጀምር። እያንዳንዱን መመሪያ ተከትለው እጅዎን በካሜራው ፊት በረጋ ሁኔታ ይያዙ።",
     calibrationSuccess: (label) =>
-      `ለ${label} የእጅ ምልክት ማስተካከያ ተረጋግጧል።`,
+      `በጣም ጥሩ፣ ለ${label} ያለው ምልክት ተረጋግጧል። ወደ ቀጣዩ እንሂድ።`,
   },
 };

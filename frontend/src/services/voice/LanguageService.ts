@@ -70,8 +70,8 @@ export class LanguageService {
 
 export const BILINGUAL_PROMPTS = {
   landingWelcome: {
-    en: "Hello! Welcome to HandExam AI. I'm your examination assistant. How can I help you today?",
-    am: "ሰላም! እንኳን ወደ HandExam AI በደህና መጡ። እኔ የፈተና ረዳትዎ ነኝ። ዛሬ እንዴት ልረዳዎት እችላለሁ?",
+    en: "Hello! Welcome to HandExam AI. I'm here to help you. What would you like to do today?",
+    am: "ሰላም! ወደ HandExam AI እንኳን በደህና መጡ። እንዴት ልርዳዎት?",
   },
   landingInstructions: {
     en: "HandExam AI lets you navigate and complete examinations completely by voice, keyboard, or hand gestures. On this page, say Start Examination to open your exam, Practice to try a guided sample test, Help to hear commands, or Repeat to hear the welcome again. You can also press Alt plus V anytime to activate voice listening.",

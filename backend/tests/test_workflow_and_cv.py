@@ -315,16 +315,21 @@ def test_cv_image_frame_pipeline_no_hand(client: TestClient):
 
 def test_tts_voices_endpoint(client: TestClient):
     from app.routers.tts import _prepare_amharic_speech_text
+    from app.services.live_assistant import prepare_english_speech_text
 
     res = client.get("/api/tts/voices")
     assert res.status_code == 200
     data = res.json()
     assert data["available"] is True
     assert data["default_voices"]["am"] == "am-ET-MekdesNeural"
+    assert data["default_voices"]["en"] == "en-US-EmmaMultilingualNeural"
     assert any(v["id"] == "am-ET-MekdesNeural" for v in data["voices"]["am"])
     cleaned = _prepare_amharic_speech_text("እንኳን ወደ HandExam AI መጡ | Alt+V")
-    assert "ሃንድ ኤግዛም ኤ አይ" in cleaned
-    assert "አልት እና ቪ" in cleaned
+    assert "ሃንድ ኤግዛም" in cleaned
+    assert "አልት ቪ" in cleaned
+    en_cleaned = prepare_english_speech_text("Welcome to HandExam AI | Press Alt+V")
+    assert "Hand Exam A I" in en_cleaned
+    assert "Alt plus V" in en_cleaned
 
 
 def test_live_session_and_conversational_security(client: TestClient):

@@ -134,9 +134,9 @@ export default function AudioTestPage() {
                   }}
                   className="mt-2 w-full rounded-xl border-2 border-slate-600 bg-slate-950 px-4 py-3 text-white"
                 >
+                  <option value="en-US-EmmaMultilingualNeural">Emma (Conversational AI - Female)</option>
                   <option value="en-US-AvaMultilingualNeural">Ava (Conversational AI - Female)</option>
                   <option value="en-US-AndrewMultilingualNeural">Andrew (Conversational AI - Male)</option>
-                  <option value="en-US-EmmaMultilingualNeural">Emma (Conversational AI - Female)</option>
                   <option value="en-US-AriaNeural">Aria (Studio - Female)</option>
                 </select>
               </div>

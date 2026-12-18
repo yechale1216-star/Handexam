@@ -1,40 +1,28 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  Accessibility,
-  ArrowRight,
-  BookOpen,
-  Check,
-  HelpCircle,
-  Mic,
-  MicOff,
-  PlayCircle,
-  Radio,
-  RotateCcw,
-  ShieldCheck,
-  UserPlus,
-  Volume2,
-  X,
-} from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Navbar } from "@/components/Navbar";
+import { Accessibility, Check, Mic, MicOff, Volume2, X } from "lucide-react";
 import { useExamAccessibility } from "@/hooks/useExamAccessibility";
 import { useVoiceAssistant } from "@/hooks/useVoiceAssistant";
 import { getToken } from "@/lib/api";
-import { getUiText } from "@/lib/speech/translations";
+import { useAuth } from "@/lib/auth/AuthProvider";
+import { useSpeech } from "@/lib/speech/SpeechProvider";
 import { BILINGUAL_PROMPTS } from "@/services/voice/LanguageService";
 
 export default function HomePage() {
   const router = useRouter();
+  const { user, updatePreferences } = useAuth();
+  const { setLanguage } = useSpeech();
   const { assistant, snapshot } = useExamAccessibility("landing");
   const { startListening, pauseMicrophone, replayWelcome } = useVoiceAssistant();
+  const [showTranscript, setShowTranscript] = useState(false);
+
   const lang = snapshot.assistantLanguage;
   const isAm = lang === "am";
-  const t = getUiText(lang);
 
-  // Automatic welcome experience on initial landing load
+  // Speak welcome message automatically on initial landing load
   useEffect(() => {
     const timer = setTimeout(() => {
       assistant.playWelcome({ activateMicAfter: true });
@@ -42,7 +30,7 @@ export default function HomePage() {
     return () => clearTimeout(timer);
   }, [assistant]);
 
-  // First-interaction unlock fallback if browser autoplay blocks automatic TTS
+  // First-interaction unlock if browser autoplay blocks automatic audio
   useEffect(() => {
     if (snapshot.welcomeStatus !== "autoplay_blocked") return;
     const unlock = () => {
@@ -60,409 +48,271 @@ export default function HomePage() {
     snapshot.micStatus === "command_listening" ||
     snapshot.micStatus === "wake_listening";
 
-  const welcomeStatusText =
-    snapshot.welcomeStatus === "speaking"
-      ? isAm
-        ? "የእንኳን ደህና መጡ መልዕክት በመነበብ ላይ"
-        : "Speaking Welcome Message"
-      : snapshot.welcomeStatus === "autoplay_blocked"
-      ? isAm
-        ? "የአሳሽ ራስ-ሰር ድምጽ ታግዷል — ድምጽ ለመጀመር ማንኛውንም ቁልፍ ይጫኑ"
-        : "Audio Ready — Press Any Key or Click Activate Voice"
-      : snapshot.welcomeStatus === "completed"
-      ? isAm
-        ? "የእንኳን ደህና መጡ መልዕክት ተጠናቋል"
-        : "Welcome Completed"
-      : isAm
-      ? "ዝግጁ"
-      : "Initializing Welcome";
+  const handleToggleLanguage = async () => {
+    const next = lang === "en" ? "am" : "en";
+    setLanguage(next);
+    if (user) {
+      try {
+        await updatePreferences({ preferred_language: next });
+      } catch {
+        // Ignore offline preference sync error
+      }
+    }
+    assistant.speakPrompt(BILINGUAL_PROMPTS.languageSwitched, { lang: next });
+  };
 
-  const assistantStatusText = snapshot.pendingNavTarget
+  const handleMainMicAction = () => {
+    if (snapshot.welcomeStatus === "autoplay_blocked") {
+      replayWelcome();
+      return;
+    }
+    if (isListening) {
+      pauseMicrophone();
+    } else {
+      void startListening();
+    }
+  };
+
+  const primaryStatusText = snapshot.pendingNavTarget
     ? isAm
-      ? "ማረጋገጫ በመጠበቅ ላይ (አዎ ወይም አይ ይበሉ)"
-      : "Awaiting Confirmation (Say Yes or No)"
+      ? "ማረጋገጫ በመጠበቅ ላይ — አዎ ወይም አይ ይበሉ"
+      : "Awaiting confirmation — say Yes or No"
+    : snapshot.welcomeStatus === "autoplay_blocked"
+    ? isAm
+      ? "ድምጽን ለመጀመር ማይክሮፎኑን ይጫኑ ወይም ማንኛውንም ቁልፍ ይንኩ"
+      : "Press the microphone button or any key to start voice"
     : snapshot.userSpeaking
     ? isAm
-      ? "ድምጽዎ እየተሰማ ነው (ማቋረጥ ይችላሉ)"
-      : "Hearing You (Barge-In Ready)"
+      ? "እያዳመጥኩዎት ነው..."
+      : "Hearing you..."
     : snapshot.isSpeaking
     ? isAm
-      ? "ረዳቱ እየተናገረ ነው (ለመናገር ይጀምሩ)"
-      : "Speaking (Speak Anytime to Interrupt)"
+      ? "በመናገር ላይ — ለማቋረጥ መናገር ይችላሉ"
+      : "Speaking — speak anytime to interrupt"
+    : snapshot.micStatus === "requesting_permission"
+    ? isAm
+      ? "የማይክሮፎን ፈቃድ በመጠየቅ ላይ..."
+      : "Requesting microphone permission..."
+    : snapshot.micStatus === "denied"
+    ? isAm
+      ? "የማይክሮፎን ፈቃድ ተከልክሏል — የቁልፍ ሰሌዳ ወይም መግቢያ ይጠቀሙ"
+      : "Microphone permission denied — use keyboard or Sign In below"
+    : snapshot.micStatus === "unsupported"
+    ? isAm
+      ? "በዚህ አሳሽ የድምጽ ግቤት አይገኝም — የቁልፍ ሰሌዳ ወይም መግቢያ ይጠቀሙ"
+      : "Browser speech input unavailable — use keyboard or Sign In"
     : isListening
     ? isAm
-      ? "ቀጥታ ውይይት ንቁ — በነፃነት ይናገሩ"
-      : "Live Conversation Active — Speak Naturally"
+      ? "በማዳመጥ ላይ — በነፃነት ይናገሩ"
+      : "Listening — speak naturally"
+    : snapshot.micStatus === "paused"
+    ? isAm
+      ? "ማዳመጥ ቆሟል — ለመቀጠል ማይክሮፎኑን ይጫኑ"
+      : "Listening paused — press microphone to resume"
     : isAm
-      ? "ዝግጁ (ቁልፍ ሰሌዳ እና ድምጽ)"
-      : "Ready (Voice & Keyboard)";
+      ? "ዝግጁ — ለመናገር ማይክሮፎኑን ይጫኑ"
+      : "Ready — press microphone to speak";
 
-  const micStatusText =
-    snapshot.micStatus === "command_listening"
+  const micButtonLabel =
+    snapshot.welcomeStatus === "autoplay_blocked"
       ? isAm
-        ? "ንቁ — በማዳመጥ ላይ"
-        : "Active — Listening for Commands"
-      : snapshot.micStatus === "requesting_permission"
+        ? "የድምጽ ረዳትን እና ማይክሮፎንን አንቃ"
+        : "Activate voice assistant and microphone"
+      : isListening
       ? isAm
-        ? "የማይክሮፎን ፈቃድ በመጠየቅ ላይ..."
-        : "Requesting Microphone Permission..."
-      : snapshot.micStatus === "denied"
-      ? isAm
-        ? "የማይክሮፎን ፈቃድ ተከልክሏል"
-        : "Permission Denied (Keyboard Active)"
-      : snapshot.micStatus === "unsupported"
-      ? isAm
-        ? "የድምጽ ማወቂያ አይደገፍም"
-        : "Browser Speech Input Unavailable"
-      : snapshot.micStatus === "paused"
-      ? isAm
-        ? "ቆሟል"
-        : "Paused"
+        ? "ማዳመጥ አቁም"
+        : "Stop listening"
       : isAm
-      ? "ጠፍቷል"
-      : "Off";
+      ? "ማዳመጥ ጀምር"
+      : "Start listening";
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white">
-      <Navbar dark />
-      <main id="main-content" className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
-        {/* Voice-First Hero & Accessible Controls */}
-        <section
-          aria-labelledby="welcome-heading"
-          className="rounded-2xl border-2 border-yellow-400 bg-slate-900 p-6 shadow-xl sm:p-10"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-yellow-400 text-black">
-                <Accessibility className="h-7 w-7" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="text-xs font-extrabold uppercase tracking-wider text-yellow-300">
-                  {t.home.badge}
-                </p>
-                <p className="text-lg font-extrabold text-white">HandExam AI</p>
-              </div>
-            </div>
+    <div className="flex min-h-screen flex-col bg-slate-950 text-white">
+      {/* Minimal Header */}
+      <header className="mx-auto flex w-full max-w-4xl items-center justify-between px-6 py-5">
+        <div className="flex items-center gap-2.5">
+          <Accessibility className="h-6 w-6 text-yellow-300" aria-hidden="true" />
+          <span className="text-lg font-extrabold tracking-tight text-white">
+            HandExam AI
+          </span>
+        </div>
 
-            {/* Live Status Badges */}
-            <div className="flex flex-wrap gap-2 text-xs font-bold">
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full border border-sky-400 bg-sky-950 px-3 py-1.5 text-sky-200"
-              >
-                <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {isAm ? "እንኳን ደህና መጡ፡" : "Welcome:"} {welcomeStatusText}
-                </span>
-              </span>
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full border border-yellow-400 bg-yellow-950 px-3 py-1.5 text-yellow-200"
-              >
-                <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {isAm ? "ረዳት፡" : "Assistant:"} {assistantStatusText}
-                </span>
-              </span>
-              <span
-                role="status"
-                aria-live="polite"
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 ${
-                  isListening
-                    ? "bg-emerald-400 text-black"
-                    : snapshot.micStatus === "denied"
-                    ? "bg-red-500 text-white"
-                    : "border border-slate-600 bg-slate-800 text-slate-200"
-                }`}
-              >
-                {isListening ? (
-                  <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>
-                  {isAm ? "ማይክሮፎን፡" : "Microphone:"} {micStatusText}
-                </span>
-              </span>
-            </div>
-          </div>
-
-          <h1
-            id="welcome-heading"
-            className="mt-6 text-3xl font-extrabold tracking-tight text-white sm:text-4xl"
+        <nav aria-label="Primary actions" className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleToggleLanguage}
+            aria-label={
+              isAm
+                ? "ቋንቋን ወደ እንግሊዝኛ ቀይር"
+                : "Switch voice language to Amharic"
+            }
+            className="rounded-full border border-slate-700 px-3.5 py-1.5 text-xs font-bold text-slate-200 hover:border-yellow-300 hover:text-yellow-300"
           >
-            {t.home.title}
-          </h1>
-          <p className="mt-3 max-w-3xl text-lg leading-relaxed text-slate-200">
-            {t.home.subtitle}
-          </p>
+            {isAm ? "አማርኛ / EN" : "EN / አማርኛ"}
+          </button>
 
-          {/* Autoplay Blocked First-Interaction Banner */}
-          {snapshot.welcomeStatus === "autoplay_blocked" && (
-            <div
-              role="region"
-              aria-live="assertive"
-              className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border-2 border-amber-300 bg-amber-950/80 p-4"
-            >
-              <div>
-                <p className="font-extrabold text-amber-200">
-                  {isAm
-                    ? "ድምጽን ለማስጀመር ከታች ያለውን ቁልፍ ይጫኑ ወይም ማንኛውንም ቁልፍ ይንኩ።"
-                    : "Press any key or select Activate Voice & Microphone to start spoken guidance and enable microphone access."}
-                </p>
-                <p className="mt-1 text-sm text-amber-100">
-                  {isAm
-                    ? "አሳሾች ድምጽና ማይክሮፎን ከመጀመሩ በፊት የመጀመሪያ ንክኪ ይጠይቃሉ።"
-                    : "Browsers require one initial interaction before automatic speech and microphone listening can begin."}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={replayWelcome}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber-300 px-5 py-3 font-extrabold text-black hover:bg-amber-200"
-              >
-                <Volume2 className="h-5 w-5" aria-hidden="true" />
-                <span>
-                  {isAm ? "ድምጽ እና ማይክሮፎን አንቃ" : "Activate Voice & Microphone"}
-                </span>
-              </button>
-            </div>
+          <Link
+            href={user ? (user.role === "student" ? "/student" : `/${user.role}`) : "/login"}
+            className="rounded-full border border-slate-700 px-4 py-1.5 text-xs font-bold text-slate-200 hover:border-white hover:text-white"
+          >
+            {user ? (isAm ? "ፖርታል" : "Portal") : isAm ? "ግባ" : "Sign In"}
+          </Link>
+        </nav>
+      </header>
+
+      {/* Central ChatGPT Voice-Style Interaction Area */}
+      <main
+        id="main-content"
+        className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-6 pb-12 text-center"
+      >
+        <h1 className="sr-only">
+          {isAm
+            ? "HandExam AI የድምጽ ረዳት"
+            : "HandExam AI Voice Assistant"}
+        </h1>
+
+        {/* Large Central Accessible Microphone Control */}
+        <div className="relative flex items-center justify-center">
+          {(isListening || snapshot.isSpeaking) && (
+            <span
+              aria-hidden="true"
+              className={`absolute h-44 w-44 rounded-full border-2 opacity-50 transition-transform duration-300 ${
+                snapshot.userSpeaking
+                  ? "scale-110 border-emerald-300"
+                  : snapshot.isSpeaking
+                  ? "scale-105 border-yellow-300"
+                  : "scale-100 border-sky-400"
+              }`}
+            />
           )}
 
-          {/* Pending Voice Confirmation Banner */}
-          {snapshot.pendingNavTarget && (
-            <div
-              role="region"
-              aria-live="assertive"
-              className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border-2 border-emerald-400 bg-emerald-950/80 p-4"
-            >
-              <p className="text-lg font-extrabold text-emerald-200">
-                {snapshot.lastSpoken}
-              </p>
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    assistant.navigation.confirmPending(router, {
-                      isAuthenticated: Boolean(getToken()),
-                      lang,
-                      onExit: () => assistant.pauseOrMuteMicrophone(),
-                    })
-                  }
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 font-extrabold text-black hover:bg-emerald-300"
-                >
-                  <Check className="h-5 w-5" aria-hidden="true" />
-                  <span>{isAm ? "አዎ፣ ቀጥል" : "Yes, Continue"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => assistant.navigation.cancelPending(lang)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3 font-extrabold text-white hover:bg-red-500"
-                >
-                  <X className="h-5 w-5" aria-hidden="true" />
-                  <span>{isAm ? "አይ፣ ሰርዝ" : "No, Cancel"}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Microphone Error / Denial Notice */}
-          {snapshot.micError && (
-            <div
-              role="alert"
-              className="mt-4 rounded-xl border-2 border-red-400 bg-red-950/80 p-4 text-sm font-semibold text-red-100"
-            >
-              {snapshot.micError}
-            </div>
-          )}
-
-          {/* Primary Voice Control Buttons */}
-          <div className="mt-6 flex flex-wrap gap-3" role="group" aria-label="Voice Assistant Controls">
+          <button
+            type="button"
+            onClick={handleMainMicAction}
+            aria-label={micButtonLabel}
+            aria-pressed={isListening}
+            className={`relative flex h-36 w-36 flex-col items-center justify-center gap-2 rounded-full border-4 text-sm font-extrabold shadow-2xl transition focus:outline-none focus:ring-4 focus:ring-yellow-300 ${
+              isListening
+                ? "border-emerald-300 bg-emerald-400 text-black hover:bg-emerald-300"
+                : snapshot.isSpeaking
+                ? "border-yellow-300 bg-yellow-400 text-black hover:bg-yellow-300"
+                : "border-sky-400 bg-slate-900 text-white hover:bg-slate-800"
+            }`}
+          >
             {isListening ? (
-              <button
-                type="button"
-                onClick={pauseMicrophone}
-                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3.5 text-base font-extrabold text-white hover:bg-red-500"
-              >
-                <MicOff className="h-5 w-5" aria-hidden="true" />
-                <span>{isAm ? "ማዳመጥ አቁም" : "Stop Listening"}</span>
-              </button>
+              <Mic className="h-12 w-12" aria-hidden="true" />
+            ) : snapshot.isSpeaking ? (
+              <Volume2 className="h-12 w-12" aria-hidden="true" />
+            ) : snapshot.micStatus === "denied" || snapshot.micStatus === "paused" ? (
+              <MicOff className="h-12 w-12" aria-hidden="true" />
             ) : (
-              <button
-                type="button"
-                onClick={() => void startListening()}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 px-5 py-3.5 text-base font-extrabold text-black hover:bg-emerald-300"
-              >
-                <Mic className="h-5 w-5" aria-hidden="true" />
-                <span>{isAm ? "ማዳመጥ ጀምር" : "Start Listening"}</span>
-              </button>
+              <Mic className="h-12 w-12" aria-hidden="true" />
             )}
+            <span>
+              {isListening
+                ? isAm
+                  ? "አቁም"
+                  : "Stop"
+                : isAm
+                ? "ተናገር"
+                : "Speak"}
+            </span>
+          </button>
+        </div>
 
+        {/* Simple Accessible Listening / Speaking Status */}
+        <p
+          role="status"
+          aria-live="polite"
+          className="mt-8 text-xl font-bold tracking-tight text-white sm:text-2xl"
+        >
+          {primaryStatusText}
+        </p>
+
+        {/* Microphone Error Notice (Screen Reader Alert) */}
+        {snapshot.micError && (
+          <p
+            role="alert"
+            className="mt-4 max-w-md rounded-xl border border-red-400 bg-red-950/70 px-4 py-3 text-sm font-semibold text-red-100"
+          >
+            {snapshot.micError}
+          </p>
+        )}
+
+        {/* Two-Step Confirmation Controls (Shown Only When Required) */}
+        {snapshot.pendingNavTarget && (
+          <div
+            role="region"
+            aria-live="assertive"
+            className="mt-6 flex flex-wrap items-center justify-center gap-3"
+          >
             <button
               type="button"
-              onClick={replayWelcome}
-              className="inline-flex items-center gap-2 rounded-xl bg-yellow-400 px-5 py-3.5 text-base font-extrabold text-black hover:bg-yellow-300"
+              onClick={() =>
+                assistant.navigation.confirmPending(router, {
+                  isAuthenticated: Boolean(getToken()),
+                  lang,
+                  onExit: () => assistant.pauseOrMuteMicrophone(),
+                })
+              }
+              className="inline-flex items-center gap-2 rounded-full bg-emerald-400 px-6 py-3 text-sm font-extrabold text-black hover:bg-emerald-300"
             >
-              <RotateCcw className="h-5 w-5" aria-hidden="true" />
-              <span>{isAm ? "እንኳን ደህና መጡን ድገም" : "Repeat Welcome"}</span>
+              <Check className="h-4 w-4" aria-hidden="true" />
+              <span>{isAm ? "አዎ፣ ቀጥል" : "Yes, Continue"}</span>
             </button>
-
             <button
               type="button"
-              onClick={() => assistant.speakPrompt(BILINGUAL_PROMPTS.landingInstructions)}
-              className="inline-flex items-center gap-2 rounded-xl border-2 border-sky-400 px-5 py-3.5 text-base font-extrabold text-sky-200 hover:bg-sky-950"
+              onClick={() => assistant.navigation.cancelPending(lang)}
+              className="inline-flex items-center gap-2 rounded-full bg-red-600 px-6 py-3 text-sm font-extrabold text-white hover:bg-red-500"
             >
-              <HelpCircle className="h-5 w-5" aria-hidden="true" />
-              <span>{isAm ? "እርዳታ / መመሪያ" : "Help & Instructions"}</span>
+              <X className="h-4 w-4" aria-hidden="true" />
+              <span>{isAm ? "አይ፣ ሰርዝ" : "No, Cancel"}</span>
             </button>
           </div>
+        )}
 
-          {/* Primary Accessible Task Actions (Voice + Keyboard Equivalent) */}
-          <div className="mt-6 flex flex-wrap gap-3 border-t border-slate-700 pt-6">
-            <button
-              type="button"
-              onClick={() => assistant.navigation.requestStartExamination(lang)}
-              className="inline-flex items-center gap-2 rounded-xl bg-sky-400 px-6 py-4 text-base font-extrabold text-black hover:bg-sky-300"
-            >
-              <PlayCircle className="h-5 w-5" aria-hidden="true" />
-              <span>{isAm ? "ፈተና ጀምር" : "Start Examination"}</span>
-            </button>
+        {/* Optional Text Transcription Toggle */}
+        <div className="mt-8 flex flex-col items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowTranscript((v) => !v)}
+            aria-expanded={showTranscript}
+            className="text-xs font-semibold text-slate-400 underline underline-offset-4 hover:text-slate-200"
+          >
+            {showTranscript
+              ? isAm
+                ? "ጽሑፍ ደብቅ"
+                : "Hide transcript"
+              : isAm
+              ? "ጽሑፍ አሳይ"
+              : "Show transcript"}
+          </button>
 
-            <button
-              type="button"
-              onClick={() => assistant.navigation.requestPractice(lang)}
-              className="inline-flex items-center gap-2 rounded-xl border-2 border-emerald-400 px-6 py-4 text-base font-extrabold text-emerald-200 hover:bg-emerald-950"
-            >
-              <span>{isAm ? "ልምምድ ጀምር" : "Practice Mode"}</span>
-            </button>
-
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 rounded-xl border-2 border-white px-5 py-4 text-base font-bold text-white hover:bg-white hover:text-black"
-            >
-              <span>{t.home.signInBtn}</span>
-              <ArrowRight className="h-5 w-5" aria-hidden="true" />
-            </Link>
-
-            <Link
-              href="/register"
-              className="inline-flex items-center gap-2 rounded-xl border-2 border-slate-500 px-5 py-4 text-base font-bold text-slate-200 hover:border-white hover:text-white"
-            >
-              <UserPlus className="h-5 w-5" aria-hidden="true" />
-              <span>{t.home.registerBtn}</span>
-            </Link>
-          </div>
-
-          {/* Last Spoken / Heard Transcript */}
-          {(snapshot.lastSpoken || snapshot.lastTranscript) && (
+          {showTranscript && (
             <div
               aria-live="polite"
-              className="mt-5 grid gap-3 rounded-xl bg-slate-950 p-4 text-sm sm:grid-cols-2"
+              className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-left text-sm text-slate-200 space-y-2"
             >
-              <div>
-                <p className="text-xs font-bold uppercase text-yellow-300">
-                  {isAm ? "የረዳቱ መልዕክት" : "Assistant Message"}
+              {snapshot.lastTranscript && (
+                <p>
+                  <span className="font-bold text-emerald-300">
+                    {isAm ? "እርስዎ፡ " : "You: "}
+                  </span>
+                  {snapshot.lastTranscript}
                 </p>
-                <p className="mt-1 text-slate-200">{snapshot.lastSpoken || "—"}</p>
-              </div>
-              <div>
-                <p className="text-xs font-bold uppercase text-emerald-300">
-                  {isAm ? "መጨረሻ የተሰማ ትዕዛዝ" : "Last Recognized Speech"}
-                </p>
-                <p className="mt-1 text-slate-200">{snapshot.lastTranscript || "—"}</p>
-              </div>
+              )}
+              <p>
+                <span className="font-bold text-yellow-300">
+                  {isAm ? "ረዳት፡ " : "Assistant: "}
+                </span>
+                {snapshot.lastSpoken ||
+                  (isAm
+                    ? "ሰላም! ወደ HandExam AI እንኳን በደህና መጡ። እንዴት ልርዳዎት?"
+                    : "Hello! Welcome to HandExam AI. I'm here to help you. What would you like to do today?")}
+              </p>
             </div>
           )}
-        </section>
-
-        {/* Supported Spoken Commands Reference */}
-        <section
-          aria-labelledby="commands-heading"
-          className="grid gap-6 md:grid-cols-2"
-        >
-          <article className="rounded-2xl border-2 border-slate-700 bg-slate-900 p-6">
-            <h2 id="commands-heading" className="text-xl font-extrabold text-yellow-300">
-              {isAm ? "ተፈጥሯዊ የውይይት ምሳሌዎች" : "Speak Naturally — No Button Presses Needed"}
-            </h2>
-            <ul className="mt-4 space-y-2 text-slate-200">
-              <li>
-                <strong className="text-white">&ldquo;I want to take my exam.&rdquo;</strong> —{" "}
-                {isAm ? "ወደ ፈተና ክፍል ይወስዳል (በማረጋገጫ)" : "Confirms and opens your examinations"}
-              </li>
-              <li>
-                <strong className="text-white">&ldquo;What examinations are available?&rdquo;</strong> —{" "}
-                {isAm ? "ያሉትን ፈተናዎች ይዘረዝራል" : "Reads assigned or available examinations"}
-              </li>
-              <li>
-                <strong className="text-white">&ldquo;Practice&rdquo;</strong> —{" "}
-                {isAm ? "የድምጽ ልምምድ ፈተና ይከፍታል" : "Opens interactive voice-guided practice mode"}
-              </li>
-              <li>
-                <strong className="text-white">&ldquo;Hear instructions&rdquo;</strong> /{" "}
-                <strong className="text-white">&ldquo;Help&rdquo;</strong> —{" "}
-                {isAm ? "የአጠቃቀም መመሪያን ያነባል" : "Speaks natural platform guidance"}
-              </li>
-              <li>
-                <strong className="text-white">&ldquo;Go back&rdquo; / &ldquo;Exit&rdquo;</strong> —{" "}
-                {isAm ? "ወደ ቀዳሚው ገጽ ይመለሳል ወይም ይወጣል" : "Returns to previous page or exits safely"}
-              </li>
-            </ul>
-          </article>
-
-          <article className="rounded-2xl border-2 border-slate-700 bg-slate-900 p-6">
-            <h2 className="text-xl font-extrabold text-sky-300">
-              {isAm ? "የፈተና ሁኔታ ቀጥታ ውይይት" : "Live Examination Assistance (Integrity Protected)"}
-            </h2>
-            <ul className="mt-4 space-y-2 text-slate-200">
-              <li>
-                <strong className="text-white">&ldquo;Please repeat the question.&rdquo;</strong> /{" "}
-                <strong className="text-white">&ldquo;Repeat options&rdquo;</strong>
-              </li>
-              <li>
-                <strong className="text-white">&ldquo;I didn&apos;t understand option C.&rdquo;</strong> —{" "}
-                {isAm ? "ምርጫ ሐን በዝግታ በግልጽ ያነባል (መልስ ሳይሰጥ)" : "Re-reads option C slowly without giving answer hints"}
-              </li>
-              <li>
-                <strong className="text-white">&ldquo;Select option B&rdquo;</strong> →{" "}
-                <strong className="text-white">&ldquo;Confirm answer&rdquo;</strong>
-              </li>
-              <li>
-                <strong className="text-white">&ldquo;Let&apos;s move to the next question.&rdquo;</strong> /{" "}
-                <strong className="text-white">&ldquo;Previous question&rdquo;</strong>
-              </li>
-              <li>
-                <strong className="text-white">&ldquo;Submit examination&rdquo;</strong> —{" "}
-                {isAm ? "ያለ ግልጽ ማረጋገጫ በፍጹም አይልክም" : "Always requires explicit confirmation"}
-              </li>
-            </ul>
-          </article>
-        </section>
-
-        {/* Core Capabilities */}
-        <section aria-labelledby="pillars-heading" className="grid gap-6 md:grid-cols-3">
-          <h2 id="pillars-heading" className="sr-only">
-            {t.home.pillarsHeading}
-          </h2>
-          <article className="rounded-xl border border-slate-700 bg-slate-900 p-6">
-            <Volume2 className="h-8 w-8 text-yellow-300" aria-hidden="true" />
-            <h3 className="mt-4 text-xl font-bold text-white">{t.home.pillar1Title}</h3>
-            <p className="mt-2 text-slate-300">{t.home.pillar1Desc}</p>
-          </article>
-
-          <article className="rounded-xl border border-slate-700 bg-slate-900 p-6">
-            <ShieldCheck className="h-8 w-8 text-sky-300" aria-hidden="true" />
-            <h3 className="mt-4 text-xl font-bold text-white">{t.home.pillar3Title}</h3>
-            <p className="mt-2 text-slate-300">{t.home.pillar3Desc}</p>
-          </article>
-
-          <article className="rounded-xl border border-slate-700 bg-slate-900 p-6">
-            <BookOpen className="h-8 w-8 text-emerald-300" aria-hidden="true" />
-            <h3 className="mt-4 text-xl font-bold text-white">{t.home.missionTitle}</h3>
-            <p className="mt-2 text-slate-300">{t.home.missionDesc}</p>
-          </article>
-        </section>
+        </div>
       </main>
     </div>
   );

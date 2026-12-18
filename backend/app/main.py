@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from app.core.security import hash_password
 from app.db.database import Base, SessionLocal, engine
 from app.models.models import School, SystemSetting, User
 from app.routers import admin, auth, cv, live, student, teacher, tts
+from app.services.live_assistant import prewarm_welcome_cache
 
 
 def bootstrap_initial_data():
@@ -50,7 +52,12 @@ def bootstrap_initial_data():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     bootstrap_initial_data()
-    yield
+    warmup_task = asyncio.create_task(prewarm_welcome_cache())
+    try:
+        yield
+    finally:
+        if not warmup_task.done():
+            warmup_task.cancel()
 
 
 app = FastAPI(

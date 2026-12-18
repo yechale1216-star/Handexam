@@ -10,16 +10,16 @@ NEURAL_VOICES = {
         {"id": "am-ET-AmehaNeural", "label": "Ameha (Amharic Natural - Male)", "gender": "Male"},
     ],
     "en": [
+        {"id": "en-US-EmmaMultilingualNeural", "label": "Emma (Conversational AI - Female)", "gender": "Female"},
         {"id": "en-US-AvaMultilingualNeural", "label": "Ava (Conversational AI - Female)", "gender": "Female"},
         {"id": "en-US-AndrewMultilingualNeural", "label": "Andrew (Conversational AI - Male)", "gender": "Male"},
-        {"id": "en-US-EmmaMultilingualNeural", "label": "Emma (Conversational AI - Female)", "gender": "Female"},
         {"id": "en-US-AriaNeural", "label": "Aria (Studio - Female)", "gender": "Female"},
     ],
 }
 
 DEFAULT_VOICE = {
     "am": "am-ET-MekdesNeural",
-    "en": "en-US-AvaMultilingualNeural",
+    "en": "en-US-EmmaMultilingualNeural",
 }
 
 ALLOWED_VOICES = {v["id"] for group in NEURAL_VOICES.values() for v in group}
@@ -35,14 +35,36 @@ def rate_to_edge_str(rate: float) -> str:
     return f"+{pct}%" if pct >= 0 else f"{pct}%"
 
 
-def prepare_amharic_speech_text(text: str) -> str:
-    """Normalize mixed English tokens, option letters, and symbols for clear Amharic speech."""
+def prepare_english_speech_text(text: str) -> str:
+    """Normalize brand names, keyboard shortcuts, and separators for natural English speech."""
     replacements = [
-        ("HandExam AI", "ሃንድ ኤግዛም ኤ አይ"),
+        ("HandExam AI", "Hand Exam A I"),
+        ("HandExam", "Hand Exam"),
+        ("Alt+V", "Alt plus V"),
+        ("Alt + V", "Alt plus V"),
+        ("Ctrl+Space", "Control plus Space"),
+        ("am-ET", "Amharic"),
+        ("en-US", "English"),
+        ("MCQ", "multiple choice"),
+    ]
+    cleaned = text
+    for src, dst in replacements:
+        cleaned = re.sub(re.escape(src), dst, cleaned, flags=re.IGNORECASE)
+    cleaned = cleaned.replace(" | ", ". ")
+    cleaned = cleaned.replace(" / ", " or ")
+    cleaned = cleaned.replace("—", ", ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def prepare_amharic_speech_text(text: str) -> str:
+    """Normalize mixed English tokens, punctuation, and symbols for fluent Ethiopian Amharic speech."""
+    replacements = [
+        ("HandExam AI", "ሃንድ ኤግዛም"),
         ("HandExam", "ሃንድ ኤግዛም"),
-        ("Alt+V", "አልት እና ቪ"),
-        ("Alt + V", "አልት እና ቪ"),
-        ("Ctrl+Space", "ኮንትሮል እና ስፔስ"),
+        ("Alt+V", "አልት ቪ"),
+        ("Alt + V", "አልት ቪ"),
+        ("Ctrl+Space", "ኮንትሮል ስፔስ"),
         ("am-ET", "አማርኛ"),
         ("en-US", "እንግሊዝኛ"),
         ("Enter", "ኢንተር"),
@@ -50,38 +72,48 @@ def prepare_amharic_speech_text(text: str) -> str:
         ("Esc", "ኢስኬፕ"),
         ("Backspace", "ባክስፔስ"),
         ("Earcons", "የድምጽ ማረጋገጫ ቃናዎች"),
-        ("AI", "ኤ አይ"),
+        ("AI", "ኤአይ"),
     ]
     cleaned = text
     for src, dst in replacements:
         cleaned = re.sub(re.escape(src), dst, cleaned, flags=re.IGNORECASE)
 
-    # Pronounce standalone MCQ letters naturally in Amharic speech
+    # Pronounce standalone MCQ letters and shortcut keys smoothly in Amharic
     cleaned = re.sub(r"\bA\b", "ኤ", cleaned)
     cleaned = re.sub(r"\bB\b", "ቢ", cleaned)
     cleaned = re.sub(r"\bC\b", "ሲ", cleaned)
     cleaned = re.sub(r"\bD\b", "ዲ", cleaned)
+    cleaned = re.sub(r"\bR\b", "አር", cleaned)
+    cleaned = re.sub(r"\bT\b", "ቲ", cleaned)
+    cleaned = re.sub(r"\bN\b", "ኤን", cleaned)
+    cleaned = re.sub(r"\bP\b", "ፒ", cleaned)
+    cleaned = re.sub(r"\bS\b", "ኤስ", cleaned)
     cleaned = re.sub(r"(\d+)\s*%", r"\1 በመቶ", cleaned)
 
+    # Replace stiff UI separators and colon pauses with natural Amharic phrasing pauses
     cleaned = cleaned.replace(" | ", "። ")
     cleaned = cleaned.replace(" / ", " ወይም ")
     cleaned = cleaned.replace("—", "፣ ")
+    cleaned = cleaned.replace("፡ ", "፣ ")
+    cleaned = cleaned.replace(": ", "፣ ")
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
 
 def split_prosodic_chunks(text: str) -> list[str]:
-    """Split a reply into short conversational sentences for low-latency streaming audio."""
+    """Keep short/medium replies intact for natural cross-sentence intonation; split only long passages."""
     clean = re.sub(r"\s+", " ", text).strip()
     if not clean:
         return []
+    if len(clean) <= 220:
+        return [clean]
     parts = re.split(r"(?<=[.!?።])\s+", clean)
     chunks: list[str] = []
     for part in parts:
         p = part.strip()
         if not p:
             continue
-        if chunks and len(chunks[-1]) < 28:
+        if chunks and len(chunks[-1]) + len(p) < 180:
             chunks[-1] = f"{chunks[-1]} {p}"
         else:
             chunks.append(p)
@@ -94,18 +126,19 @@ async def synthesize_neural_bytes(
     rate: float = 1.0,
     voice: Optional[str] = None,
 ) -> bytes:
-    """Synthesize MP3 audio bytes in memory via neural Edge TTS."""
+    """Synthesize pure un-warped neural MP3 audio bytes in memory via Edge TTS."""
     resolved_lang = "am" if lang == "am" else "en"
     resolved_voice = voice if voice in ALLOWED_VOICES else DEFAULT_VOICE[resolved_lang]
     spoken_text = (
-        prepare_amharic_speech_text(text) if resolved_lang == "am" else text.strip()
+        prepare_amharic_speech_text(text)
+        if resolved_lang == "am"
+        else prepare_english_speech_text(text)
     )
     if not spoken_text:
         return b""
 
-    # Slightly slower articulation (-4%) when Amharic is at default 1.0x for clearer diction
-    effective_rate = rate - 0.04 if resolved_lang == "am" and abs(rate - 1.0) < 0.05 else rate
-    rate_str = rate_to_edge_str(effective_rate)
+    # Avoid DSP rate/pitch warping at 1.0x so neural Amharic & English voices stay completely natural
+    rate_str = "+0%" if abs(rate - 1.0) < 0.05 else rate_to_edge_str(rate)
     cache_key = (spoken_text, resolved_voice, rate_str)
 
     cached = _AUDIO_CACHE.get(cache_key)
@@ -113,7 +146,10 @@ async def synthesize_neural_bytes(
         _AUDIO_CACHE.move_to_end(cache_key)
         return cached
 
-    comm = edge_tts.Communicate(spoken_text, voice=resolved_voice, rate=rate_str)
+    comm_kwargs: dict[str, Any] = {"voice": resolved_voice}
+    if rate_str != "+0%":
+        comm_kwargs["rate"] = rate_str
+    comm = edge_tts.Communicate(spoken_text, **comm_kwargs)
     parts: list[bytes] = []
     async for chunk in comm.stream():
         if chunk.get("type") == "audio" and chunk.get("data"):
@@ -126,6 +162,68 @@ async def synthesize_neural_bytes(
             _AUDIO_CACHE.popitem(last=False)
 
     return audio_bytes
+
+
+async def stream_neural_audio(
+    text: str,
+    lang: str = "en",
+    rate: float = 1.0,
+    voice: Optional[str] = None,
+):
+    """Async generator streaming pure neural MP3 audio chunks for low-latency playback."""
+    resolved_lang = "am" if lang == "am" else "en"
+    resolved_voice = voice if voice in ALLOWED_VOICES else DEFAULT_VOICE[resolved_lang]
+    spoken_text = (
+        prepare_amharic_speech_text(text)
+        if resolved_lang == "am"
+        else prepare_english_speech_text(text)
+    )
+    if not spoken_text:
+        return
+
+    rate_str = "+0%" if abs(rate - 1.0) < 0.05 else rate_to_edge_str(rate)
+    cache_key = (spoken_text, resolved_voice, rate_str)
+
+    cached = _AUDIO_CACHE.get(cache_key)
+    if cached is not None:
+        _AUDIO_CACHE.move_to_end(cache_key)
+        yield cached
+        return
+
+    comm_kwargs: dict[str, Any] = {"voice": resolved_voice}
+    if rate_str != "+0%":
+        comm_kwargs["rate"] = rate_str
+    comm = edge_tts.Communicate(spoken_text, **comm_kwargs)
+    collected: list[bytes] = []
+    async for chunk in comm.stream():
+        if chunk.get("type") == "audio" and chunk.get("data"):
+            data = chunk["data"]
+            collected.append(data)
+            yield data
+
+    if collected:
+        _AUDIO_CACHE[cache_key] = b"".join(collected)
+        if len(_AUDIO_CACHE) > _MAX_CACHE_ITEMS:
+            _AUDIO_CACHE.popitem(last=False)
+
+
+async def prewarm_welcome_cache():
+    """Warm up EN and AM welcome audio in memory on startup so first speech is instant."""
+    warmup_items = [
+        (
+            "en",
+            "Hello! Welcome to HandExam AI. I'm here to help you. What would you like to do today?",
+        ),
+        (
+            "am",
+            "ሰላም! ወደ HandExam AI እንኳን በደህና መጡ። እንዴት ልርዳዎት?",
+        ),
+    ]
+    for w_lang, w_text in warmup_items:
+        try:
+            await synthesize_neural_bytes(w_text, lang=w_lang, rate=1.0)
+        except Exception:
+            pass
 
 
 class LiveConversationSession:

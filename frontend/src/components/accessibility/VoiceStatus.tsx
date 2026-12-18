@@ -1,10 +1,12 @@
 "use client";
 
 import React from "react";
+import { usePathname } from "next/navigation";
 import { Mic, MicOff, Volume2, VolumeX, Radio, HelpCircle } from "lucide-react";
 import { useVoiceAssistant } from "@/hooks/useVoiceAssistant";
 
 export function VoiceStatus() {
+  const pathname = usePathname();
   const {
     assistant,
     snapshot,
@@ -14,6 +16,9 @@ export function VoiceStatus() {
     stopSpeaking,
     repeatLast,
   } = useVoiceAssistant();
+
+  // Keep landing page completely minimal (ChatGPT Voice style)
+  if (pathname === "/") return null;
 
   const isWake = snapshot.micStatus === "wake_listening";
   const isCmd = snapshot.micStatus === "command_listening";

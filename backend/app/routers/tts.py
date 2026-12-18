@@ -1,7 +1,7 @@
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.services.live_assistant import (
@@ -9,6 +9,7 @@ from app.services.live_assistant import (
     DEFAULT_VOICE,
     NEURAL_VOICES,
     prepare_amharic_speech_text,
+    stream_neural_audio,
     synthesize_neural_bytes,
 )
 
@@ -52,3 +53,17 @@ async def synthesize_speech(payload: TTSSpeakRequest):
         raise HTTPException(status_code=400, detail="Text must not be empty.")
 
     return Response(content=audio_bytes, media_type="audio/mpeg")
+
+
+@router.post("/stream")
+async def stream_speech(payload: TTSSpeakRequest):
+    voice = payload.voice if payload.voice in ALLOWED_VOICES else DEFAULT_VOICE[payload.lang]
+    return StreamingResponse(
+        stream_neural_audio(
+            text=payload.text,
+            lang=payload.lang,
+            rate=payload.rate,
+            voice=voice,
+        ),
+        media_type="audio/mpeg",
+    )

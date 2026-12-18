@@ -4,9 +4,9 @@ import { AppLanguage } from "./LanguageService";
 
 export type AmharicNeuralVoiceId = "am-ET-MekdesNeural" | "am-ET-AmehaNeural";
 export type EnglishNeuralVoiceId =
+  | "en-US-EmmaMultilingualNeural"
   | "en-US-AvaMultilingualNeural"
   | "en-US-AndrewMultilingualNeural"
-  | "en-US-EmmaMultilingualNeural"
   | "en-US-AriaNeural";
 export type NeuralVoiceId = AmharicNeuralVoiceId | EnglishNeuralVoiceId;
 
@@ -37,6 +37,26 @@ export interface TTSAdapter {
     onError: (reason?: string) => void
   ): void;
   stop(): void;
+}
+
+function splitIntoSpeechChunks(text: string): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  // Keep normal conversational turns (<= 220 chars) as one natural synthesis unit
+  // so cross-sentence Amharic and English intonation stays completely fluid.
+  if (clean.length <= 220) return [clean];
+  const rawParts = clean.split(/(?<=[.!?።])\s+/);
+  const chunks: string[] = [];
+  for (const part of rawParts) {
+    const p = part.trim();
+    if (!p) continue;
+    if (chunks.length > 0 && chunks[chunks.length - 1].length + p.length < 180) {
+      chunks[chunks.length - 1] = `${chunks[chunks.length - 1]} ${p}`;
+    } else {
+      chunks.push(p);
+    }
+  }
+  return chunks.length > 0 ? chunks : [clean];
 }
 
 class WebSpeechTTSAdapter implements TTSAdapter {
@@ -74,16 +94,18 @@ class WebSpeechTTSAdapter implements TTSAdapter {
     const voices = this.getVoices();
     const norm = (v: SpeechSynthesisVoice) => v.lang.toLowerCase().replace("_", "-");
     if (lang === "am") {
+      const amVoices = voices.filter((v) => norm(v).startsWith("am"));
       return (
-        voices.find((v) => norm(v) === "am-et") ||
-        voices.find((v) => norm(v).startsWith("am"))
+        amVoices.find((v) => /natural|online|mekdes|ameha/i.test(v.name)) ||
+        amVoices.find((v) => norm(v) === "am-et") ||
+        amVoices[0]
       );
     }
     const enVoices = voices.filter((v) => norm(v).startsWith("en"));
+    // Strictly prefer Natural / Online / Google neural voices over legacy robotic SAPI voices
     return (
-      enVoices.find((v) =>
-        /natural|google us english|aria|jenny|samantha|zira/i.test(v.name)
-      ) ||
+      enVoices.find((v) => /online.*natural|natural|google us english/i.test(v.name)) ||
+      enVoices.find((v) => /emma|ava|andrew|aria|jenny|samantha/i.test(v.name)) ||
       voices.find((v) => norm(v) === "en-us") ||
       enVoices[0] ||
       voices.find((v) => v.default) ||
@@ -141,24 +163,29 @@ class WebSpeechTTSAdapter implements TTSAdapter {
 
 class NeuralBackendTTSAdapter {
   private currentAudio: HTMLAudioElement | null = null;
-  private abortController: AbortController | null = null;
+  private abortControllers: AbortController[] = [];
   private audioCache = new Map<string, string>();
   private backendAvailable: boolean | null = null;
   private lastProbeAt = 0;
   private sequenceId = 0;
+  private buffering = false;
 
   isAvailable(): boolean {
-    if (this.backendAvailable === false && Date.now() - this.lastProbeAt > 10000) {
+    if (this.backendAvailable === false && Date.now() - this.lastProbeAt > 8000) {
       void this.probeAvailability();
     }
     return this.backendAvailable === true;
   }
 
   canAttempt(): boolean {
-    if (this.backendAvailable === false && Date.now() - this.lastProbeAt > 10000) {
+    if (this.backendAvailable === false && Date.now() - this.lastProbeAt > 8000) {
       return true;
     }
     return this.backendAvailable !== false;
+  }
+
+  isBuffering(): boolean {
+    return this.buffering;
   }
 
   async probeAvailability(): Promise<boolean> {
@@ -166,7 +193,7 @@ class NeuralBackendTTSAdapter {
     this.lastProbeAt = Date.now();
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2500);
+      const timer = setTimeout(() => controller.abort(), 3000);
       const res = await fetch(`${API_BASE_URL}/api/tts/voices`, {
         method: "GET",
         signal: controller.signal,
@@ -182,14 +209,69 @@ class NeuralBackendTTSAdapter {
 
   stop() {
     this.sequenceId += 1;
-    if (this.abortController) {
-      this.abortController.abort();
-      this.abortController = null;
+    this.buffering = false;
+    for (const c of this.abortControllers) {
+      c.abort();
     }
+    this.abortControllers = [];
     if (this.currentAudio) {
       this.currentAudio.pause();
       this.currentAudio.src = "";
       this.currentAudio = null;
+    }
+  }
+
+  private async fetchChunkBlobUrl(
+    chunkText: string,
+    opts: { lang: AppLanguage; rate: number; voiceId: NeuralVoiceId },
+    seq: number
+  ): Promise<{ blobUrl: string | null; aborted: boolean }> {
+    const cacheKey = `${opts.lang}|${opts.voiceId}|${opts.rate.toFixed(1)}|${chunkText}`;
+    const cached = this.audioCache.get(cacheKey);
+    if (cached) {
+      return { blobUrl: cached, aborted: false };
+    }
+
+    const controller = new AbortController();
+    this.abortControllers.push(controller);
+    const timer = setTimeout(() => controller.abort(), 16000);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/tts/speak`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: chunkText,
+          lang: opts.lang,
+          rate: opts.rate,
+          voice: opts.voiceId,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (seq !== this.sequenceId) return { blobUrl: null, aborted: true };
+      if (!res.ok) {
+        return { blobUrl: null, aborted: false };
+      }
+      const blob = await res.blob();
+      if (seq !== this.sequenceId) return { blobUrl: null, aborted: true };
+      this.backendAvailable = true;
+      const blobUrl = URL.createObjectURL(blob);
+      this.audioCache.set(cacheKey, blobUrl);
+      if (this.audioCache.size > 60) {
+        const oldestKey = this.audioCache.keys().next().value;
+        if (oldestKey) {
+          const oldestUrl = this.audioCache.get(oldestKey);
+          if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+          this.audioCache.delete(oldestKey);
+        }
+      }
+      return { blobUrl, aborted: false };
+    } catch (err: any) {
+      clearTimeout(timer);
+      if (err?.name === "AbortError" && seq !== this.sequenceId) {
+        return { blobUrl: null, aborted: true };
+      }
+      return { blobUrl: null, aborted: false };
     }
   }
 
@@ -216,86 +298,92 @@ class NeuralBackendTTSAdapter {
       this.stop();
     }
     const seq = ++this.sequenceId;
-    const cacheKey = `${opts.lang}|${opts.voiceId}|${opts.rate.toFixed(1)}|${text}`;
+    this.buffering = true;
 
+    const chunks = splitIntoSpeechChunks(text);
+    // Pipelined synthesis: start fetching all sentence chunks immediately so chunk N+1 is ready before chunk N ends
+    const chunkPromises = chunks.map((chunk) =>
+      this.fetchChunkBlobUrl(chunk, opts, seq)
+    );
+
+    let notifiedStart = false;
     try {
-      let blobUrl = this.audioCache.get(cacheKey);
-      if (!blobUrl) {
-        const controller = new AbortController();
-        this.abortController = controller;
-        const fetchTimer = setTimeout(() => controller.abort(), 4500);
-        const res = await fetch(`${API_BASE_URL}/api/tts/speak`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text,
-            lang: opts.lang,
-            rate: opts.rate,
-            voice: opts.voiceId,
-          }),
-          signal: controller.signal,
-        });
-        clearTimeout(fetchTimer);
-
-        if (seq !== this.sequenceId) return;
-        if (!res.ok) {
-          this.backendAvailable = false;
-          onFallback();
+      for (let i = 0; i < chunkPromises.length; i += 1) {
+        const { blobUrl, aborted } = await chunkPromises[i];
+        if (aborted || seq !== this.sequenceId) {
+          this.buffering = false;
+          onEnd();
           return;
         }
-        const blob = await res.blob();
-        if (seq !== this.sequenceId) return;
-        this.backendAvailable = true;
-        blobUrl = URL.createObjectURL(blob);
-        this.audioCache.set(cacheKey, blobUrl);
-        if (this.audioCache.size > 40) {
-          const oldestKey = this.audioCache.keys().next().value;
-          if (oldestKey) {
-            const oldestUrl = this.audioCache.get(oldestKey);
-            if (oldestUrl) URL.revokeObjectURL(oldestUrl);
-            this.audioCache.delete(oldestKey);
+        if (!blobUrl) {
+          this.buffering = false;
+          if (!notifiedStart) {
+            this.backendAvailable = false;
+            onFallback();
+            return;
           }
+          break;
+        }
+
+        const playResult = await new Promise<"ok" | "not-allowed" | "error">(
+          (resolve) => {
+            const audio = new Audio(blobUrl);
+            audio.volume = Math.max(0.0, Math.min(1.0, opts.volume));
+            this.currentAudio = audio;
+
+            audio.onplay = () => {
+              if (seq !== this.sequenceId) return;
+              this.buffering = false;
+              if (!notifiedStart) {
+                notifiedStart = true;
+                onStart();
+              }
+            };
+            audio.onended = () => {
+              if (this.currentAudio === audio) this.currentAudio = null;
+              resolve("ok");
+            };
+            audio.onerror = () => {
+              if (this.currentAudio === audio) this.currentAudio = null;
+              resolve("error");
+            };
+
+            audio.play().catch((err: any) => {
+              if (this.currentAudio === audio) this.currentAudio = null;
+              if (err?.name === "NotAllowedError") {
+                resolve("not-allowed");
+              } else {
+                resolve("error");
+              }
+            });
+          }
+        );
+
+        if (seq !== this.sequenceId) return;
+
+        if (playResult === "not-allowed") {
+          this.buffering = false;
+          onError("not-allowed");
+          return;
+        }
+        if (playResult === "error") {
+          this.buffering = false;
+          if (!notifiedStart) {
+            onFallback();
+            return;
+          }
+          break;
         }
       }
 
-      const audio = new Audio(blobUrl);
-      audio.volume = Math.max(0.0, Math.min(1.0, opts.volume));
-      this.currentAudio = audio;
-
-      let started = false;
-      audio.onplay = () => {
-        if (seq !== this.sequenceId) return;
-        started = true;
-        onStart();
-      };
-      audio.onended = () => {
-        if (this.currentAudio === audio) this.currentAudio = null;
-        if (seq !== this.sequenceId) return;
-        onEnd();
-      };
-      audio.onerror = () => {
-        if (this.currentAudio === audio) this.currentAudio = null;
-        if (seq !== this.sequenceId) return;
+      this.buffering = false;
+      onEnd();
+    } catch {
+      this.buffering = false;
+      if (seq === this.sequenceId && !notifiedStart) {
+        this.backendAvailable = false;
         onFallback();
-      };
-
-      await audio.play();
-      if (!started && seq === this.sequenceId) {
-        onStart();
       }
-    } catch (err: any) {
-      if (seq !== this.sequenceId) return;
-      if (err?.name === "AbortError") {
-        // Timeout or manual abort -> fall back to browser Web Speech API
-        onFallback();
-        return;
-      }
-      if (err?.name === "NotAllowedError") {
-        onError("not-allowed");
-        return;
-      }
-      this.backendAvailable = false;
-      onFallback();
     }
   }
 }
@@ -307,7 +395,7 @@ export class TextToSpeechService {
   private volume = 1.0;
   private earconsEnabled = true;
   private amharicVoice: AmharicNeuralVoiceId = "am-ET-MekdesNeural";
-  private englishVoice: EnglishNeuralVoiceId = "en-US-AvaMultilingualNeural";
+  private englishVoice: EnglishNeuralVoiceId = "en-US-EmmaMultilingualNeural";
   private lastUtterance = "";
   private speaking = false;
   private stateListeners = new Set<(speaking: boolean, lastText: string) => void>();
@@ -326,9 +414,9 @@ export class TextToSpeechService {
         }
         const savedEnVoice = localStorage.getItem(STORAGE_EN_VOICE);
         if (
+          savedEnVoice === "en-US-EmmaMultilingualNeural" ||
           savedEnVoice === "en-US-AvaMultilingualNeural" ||
           savedEnVoice === "en-US-AndrewMultilingualNeural" ||
-          savedEnVoice === "en-US-EmmaMultilingualNeural" ||
           savedEnVoice === "en-US-AriaNeural"
         ) {
           this.englishVoice = savedEnVoice;
@@ -422,6 +510,10 @@ export class TextToSpeechService {
     return this.neuralAdapter.isAvailable();
   }
 
+  isBufferingOrSpeaking(): boolean {
+    return this.speaking || this.neuralAdapter.isBuffering();
+  }
+
   getLastText(): string {
     return this.lastUtterance;
   }
@@ -473,11 +565,8 @@ export class TextToSpeechService {
       this.neuralAdapter.stop();
     }
 
-    // Use neural backend TTS when confirmed online (or for Amharic when reachable),
-    // otherwise speak synchronously via Web Speech API so browser audio is immediate.
-    const useNeural = this.neuralAdapter.canAttempt();
-
-    if (useNeural) {
+    // Always prefer natural neural voices (Emma/Ava/Mekdes/Ameha) unless backend is truly offline
+    if (this.neuralAdapter.canAttempt()) {
       const resolvedVoice: NeuralVoiceId =
         opts.voiceId ||
         (lang === "am" ? this.amharicVoice : this.englishVoice);
@@ -494,7 +583,11 @@ export class TextToSpeechService {
         handleEnd,
         handleError,
         () => {
-          // Graceful offline fallback to browser speechSynthesis
+          // Offline-only fallback: never pass Amharic Ge'ez into an English OS voice
+          if (lang === "am" && !this.webAdapter.hasVoiceForLanguage("am")) {
+            handleError("amharic_offline_unavailable");
+            return;
+          }
           this.webAdapter.speak(
             text,
             { lang, rate, volume, interrupt },
